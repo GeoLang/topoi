@@ -25,13 +25,22 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Rasterization**: `rasterize` burns geometry-value pairs onto a `GridWindow`, polygons by scanline, lines by grid traversal, points by half-open cell membership, so tiled output matches whole-window output along pixel-aligned seams
 - **R-tree spatial index**: bulk-loaded, bounding-box queries, nearest-neighbor
 - **GeoJSON I/O**: read/write FeatureCollections over the full RFC 7946 geometry model, nested GeometryCollections included
+- **Binary geometry**: read and write WKB and GeoPackage geometry blobs in Rust
 - **FeatureCollection operations**: `fc_buffer`, `fc_dissolve`, `fc_overlay` (intersection, difference, clip), `fc_spatial_join` (intersects, within, nearest), `fc_convex_hull`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`, `fc_voronoi`, `fc_grid`, `fc_validate` and `fc_make_valid`, all keeping feature properties
 - **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons
 - **WebAssembly SDK**: `topoi-wasm` crate exposing convex hull, buffer, clip, split, Delaunay, simplify, point-in-polygon, polygon intersection test, boolean overlay, and bounding box to JavaScript via `wasm-bindgen`, plus a GeoJSON-string binding for every FeatureCollection op (`fcBuffer`, `fcDissolve`, `fcOverlay` and the rest), taking and returning whole collections as strings
 
 ## Usage
 
-Requires Rust 1.88 or newer, the minimum for the `i_overlay` 7.0 dependency.
+Requires Rust 1.88 or newer. Polygon overlay uses `i_overlay` 9.2.1.
+
+Try the point-in-polygon check from a checkout. It prints `true` for
+the point `(2, 2)` inside the square.
+
+```sh
+cargo install --path crates/topoi-cli
+topoi contains --px 2 --py 2 --ring 0,0,4,0,4,4,0,4,0,0
+```
 
 ```rust
 use topoi_core::{Coord, Polygon, Ring, contains, convex_hull, delaunay, simplify};
