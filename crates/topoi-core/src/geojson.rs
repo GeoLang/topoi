@@ -5,6 +5,7 @@ use crate::geometry::{
 };
 use serde_json::{Map, Value};
 use std::collections::HashMap;
+use std::io::{self, Write};
 
 /// A GeoJSON Feature with geometry and properties.
 #[derive(Debug, Clone)]
@@ -69,11 +70,20 @@ pub fn read_geojson(json: &str) -> Result<FeatureCollection, crate::Error> {
 
 /// Write a FeatureCollection as a GeoJSON string.
 pub fn write_geojson(fc: &FeatureCollection) -> String {
-    let features: Vec<Value> = fc.features.iter().map(feature_to_value).collect();
-    let mut obj = Map::new();
-    obj.insert("type".into(), Value::String("FeatureCollection".into()));
-    obj.insert("features".into(), Value::Array(features));
-    serde_json::to_string(&Value::Object(obj)).unwrap()
+    let mut text = Vec::new();
+    write_geojson_to(fc, &mut text).expect("writing to a vec does not fail");
+    String::from_utf8(text).expect("serde_json writes utf-8")
+}
+
+pub fn write_geojson_to(fc: &FeatureCollection, mut writer: impl Write) -> io::Result<()> {
+    writer.write_all(br#"{"type":"FeatureCollection","features":["#)?;
+    for (index, feature) in fc.features.iter().enumerate() {
+        if index > 0 {
+            writer.write_all(b",")?;
+        }
+        serde_json::to_writer(&mut writer, &feature_to_value(feature))?;
+    }
+    writer.write_all(b"]}")
 }
 
 /// Write a FeatureCollection as pretty-printed GeoJSON.
