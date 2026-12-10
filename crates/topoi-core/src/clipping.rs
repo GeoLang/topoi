@@ -68,8 +68,9 @@ pub fn clip_polygon(subject: &[Coord], clip: &[Coord]) -> Vec<Coord> {
 
 /// Clip a polygon against an axis-aligned bounding box.
 ///
-/// A rectangle is always convex, so this is the fast path of [`clip_polygon`]
-/// and carries the same caveat about disconnected results.
+/// Sutherland-Hodgman against each side in turn, with the same caveat about
+/// disconnected results as [`clip_polygon`]. Crossing points lie exactly on
+/// the rectangle's sides.
 pub fn clip_polygon_rect(
     subject: &[Coord],
     min_x: f64,
@@ -77,13 +78,36 @@ pub fn clip_polygon_rect(
     max_x: f64,
     max_y: f64,
 ) -> Vec<Coord> {
-    let clip_rect = [
-        Coord::new(min_x, min_y),
-        Coord::new(max_x, min_y),
-        Coord::new(max_x, max_y),
-        Coord::new(min_x, max_y),
-    ];
-    clip_polygon(subject, &clip_rect)
+    let crossing_x = |x: f64| {
+        move |a: &Coord, b: &Coord| Coord::new(x, a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x))
+    };
+    let crossing_y = |y: f64| {
+        move |a: &Coord, b: &Coord| Coord::new(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), y)
+    };
+    let output = clip_half_plane(subject, |c| c.y >= min_y, crossing_y(min_y));
+    let output = clip_half_plane(&output, |c| c.x <= max_x, crossing_x(max_x));
+    let output = clip_half_plane(&output, |c| c.y <= max_y, crossing_y(max_y));
+    clip_half_plane(&output, |c| c.x >= min_x, crossing_x(min_x))
+}
+
+fn clip_half_plane(
+    input: &[Coord],
+    inside: impl Fn(&Coord) -> bool,
+    crossing: impl Fn(&Coord, &Coord) -> Coord,
+) -> Vec<Coord> {
+    let mut output = Vec::new();
+    for j in 0..input.len() {
+        let current = input[j];
+        let previous = input[(j + input.len() - 1) % input.len()];
+        let current_inside = inside(&current);
+        if current_inside != inside(&previous) {
+            output.push(crossing(&previous, &current));
+        }
+        if current_inside {
+            output.push(current);
+        }
+    }
+    output
 }
 
 /// Compute the intersection area of two polygon rings.
@@ -432,6 +456,25 @@ mod tests {
         let area = polygon_area(&result);
         // Should be less than the full triangle area (0.5)
         assert!(area > 0.0 && area < 0.5);
+    }
+
+    #[test]
+    fn test_clip_polygon_rect_corner_inside() {
+        let (min_x, min_y, max_x, max_y) = (
+            -23.374611172702316,
+            70.80875739090077,
+            -16.961939368152706,
+            77.22142919545037,
+        );
+        // clip_polygon interpolates this corner to one ulp left of min_x
+        let quad = [
+            Coord::new(-43.99997000000002, 76.95607799999999),
+            Coord::new(-43.99997000000002, 77.30406699999997),
+            Coord::new(-19.451730999999995, 77.26243699999998),
+            Coord::new(-19.443714999999997, 77.20986599999998),
+        ];
+        let clipped = clip_polygon_rect(&quad, min_x, min_y, max_x, max_y);
+        assert!(clipped.contains(&Coord::new(min_x, max_y)), "{clipped:?}");
     }
 
     #[test]
