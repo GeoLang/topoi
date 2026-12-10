@@ -77,11 +77,15 @@ fn burn_line(grid: &mut [f64], w: &GridWindow, line: &LineString, value: f64) {
 }
 
 fn burn_point(grid: &mut [f64], w: &GridWindow, p: &Coord, value: f64) {
-    let col = ((p.x - w.origin_x) / w.cell_size).floor() as i64;
-    let row = ((p.y - w.origin_y) / w.cell_size).ceil() as i64 - 1;
-    if col >= 0 && (col as usize) < w.width && row >= 0 && (row as usize) < w.height {
-        grid[row as usize * w.width + col as usize] = value;
+    let max_x = w.origin_x + w.width as f64 * w.cell_size;
+    let max_y = w.origin_y + w.height as f64 * w.cell_size;
+    if p.x < w.origin_x || p.x >= max_x || p.y <= w.origin_y || p.y > max_y {
+        return;
     }
+    // the cell index of a point on a window edge can round one past the window
+    let col = (((p.x - w.origin_x) / w.cell_size).floor() as i64).clamp(0, w.width as i64 - 1);
+    let row = (((p.y - w.origin_y) / w.cell_size).ceil() as i64 - 1).clamp(0, w.height as i64 - 1);
+    grid[row as usize * w.width + col as usize] = value;
 }
 
 fn fill_polygon(grid: &mut [f64], w: &GridWindow, poly: &Polygon, value: f64) {
@@ -303,6 +307,16 @@ mod tests {
         assert!(grid.iter().all(|v| v.is_nan()));
         let grid = rasterize(&[(FeatureGeometry::Point(Point::new(0.5, 2.0)), 1.0)], &w);
         assert_eq!(burned(&grid, &w), vec![(0, 1)]);
+    }
+
+    #[test]
+    fn test_point_on_rounded_top_edge() {
+        let cell_size = 0.0068340731935005875;
+        let y = 48.99978850273931;
+        // (y - origin_y) / cell_size is 256.0000000000005 here
+        let w = window(5.0, y - 256.0 * cell_size, 4, 256, cell_size);
+        let grid = rasterize(&[(FeatureGeometry::Point(Point::new(5.01, y)), 1.0)], &w);
+        assert_eq!(burned(&grid, &w), vec![(1, 255)]);
     }
 
     #[test]
