@@ -37,7 +37,8 @@ where
     }
 
     let shapes = to_shapes(subject.as_polygons());
-    from_shapes(shapes.slice_by(&line, FillRule::NonZero))
+    // i_overlay snaps to an integer grid that spans the line too, and i32 makes it coarse enough to change areas
+    from_shapes(shapes.slice_by_as::<i64>(&line, FillRule::NonZero))
 }
 
 /// Merge two adjacent or overlapping polygons into one.
@@ -117,6 +118,26 @@ mod tests {
         let result = split_polygon(&sq, &[Coord::new(20.0, 0.0), Coord::new(20.0, 10.0)]);
         assert_eq!(result.polygons().len(), 1);
         assert!((result.area() - 100.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_line_far_longer_than_the_polygon_keeps_its_area() {
+        let l_shape = Polygon::from_coords(&[
+            Coord::new(0.0, 0.0),
+            Coord::new(12.800522648267382, 0.0),
+            Coord::new(12.800522648267382, 0.29169344495678967),
+            Coord::new(1.2800522648267383, 0.29169344495678967),
+            Coord::new(1.2800522648267383, 1.278345579434207),
+            Coord::new(0.0, 1.278345579434207),
+        ]);
+        let y = 0.06391727897171035;
+        let result = split_polygon(&l_shape, &[Coord::new(-10.0, y), Coord::new(1000.0, y)]);
+        assert_eq!(result.polygons().len(), 2);
+        assert!(
+            (result.area() - l_shape.area()).abs() < 1e-9,
+            "got {}",
+            result.area()
+        );
     }
 
     #[test]
