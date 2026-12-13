@@ -153,6 +153,7 @@ struct Wkb<'a> {
     data: &'a [u8],
     pos: usize,
     little_endian: bool,
+    dropped_ordinates: usize,
 }
 
 impl<'a> Wkb<'a> {
@@ -161,6 +162,7 @@ impl<'a> Wkb<'a> {
             data,
             pos: 0,
             little_endian: true,
+            dropped_ordinates: 0,
         }
     }
 
@@ -203,7 +205,9 @@ impl<'a> Wkb<'a> {
     }
 
     fn coord(&mut self) -> Result<Coord, Error> {
-        Ok(Coord::new(self.number()?, self.number()?))
+        let coord = Coord::new(self.number()?, self.number()?);
+        self.take(8 * self.dropped_ordinates)?;
+        Ok(coord)
     }
 
     fn coords(&mut self) -> Result<Vec<Coord>, Error> {
@@ -230,8 +234,14 @@ impl<'a> Wkb<'a> {
 
     fn geometry(&mut self) -> Result<FeatureGeometry, Error> {
         self.little_endian = self.byte()? == 1;
-        // xy only: the type code keeps its low byte and z or m ordinates are not read
-        match self.count()? & 0xFF {
+        let code = self.count()?;
+        // ewkb's bit 29 marks a four byte srid after the type
+        if code & 0x2000_0000 != 0 {
+            self.take(4)?;
+        }
+        let (kind, dropped_ordinates) = split_type_code(code)?;
+        self.dropped_ordinates = dropped_ordinates;
+        match kind {
             1 => Ok(FeatureGeometry::Point(Point(self.coord()?))),
             2 => Ok(FeatureGeometry::LineString(LineString::new(self.coords()?))),
             3 => Ok(FeatureGeometry::Polygon(self.polygon()?)),
@@ -276,6 +286,21 @@ impl<'a> Wkb<'a> {
             ))),
         }
     }
+}
+
+fn split_type_code(code: u32) -> Result<(u32, usize), Error> {
+    // ewkb and gdal's old 2.5d flags set bit 31 for z and bit 30 for m
+    let iso = code & 0x1FFF_FFFF;
+    // iso wkb adds 1000 to the type for z, 2000 for m and 3000 for zm
+    let iso_dimensions = iso / 1000;
+    if iso_dimensions > 3 {
+        return Err(Error::ParseError(format!(
+            "wkb: unknown geometry type {code}"
+        )));
+    }
+    let z = code & 0x8000_0000 != 0 || matches!(iso_dimensions, 1 | 3);
+    let m = code & 0x4000_0000 != 0 || matches!(iso_dimensions, 2 | 3);
+    Ok((iso % 1000, usize::from(z) + usize::from(m)))
 }
 
 fn member_error(collection: &str, member: &str) -> Error {
@@ -496,5 +521,59 @@ mod tests {
 
         let truncated = &blob[..blob.len() - 1];
         assert!(read_geopackage_geometry(truncated).is_err());
+    }
+
+    fn wkb_with_extra_ordinates(
+        code: u32,
+        prefix: &[u8],
+        coords: &[(f64, f64)],
+        extra: usize,
+    ) -> Vec<u8> {
+        let mut out = vec![1];
+        out.extend_from_slice(&code.to_le_bytes());
+        out.extend_from_slice(prefix);
+        out.extend_from_slice(&(coords.len() as u32).to_le_bytes());
+        for &(x, y) in coords {
+            out.extend_from_slice(&x.to_le_bytes());
+            out.extend_from_slice(&y.to_le_bytes());
+            for ordinate in 0..extra {
+                out.extend_from_slice(&(100.0 + ordinate as f64).to_le_bytes());
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn z_and_m_ordinates_are_read_and_dropped() {
+        let pairs = [(0.0, 0.0), (1.5, -2.0), (3.0, 4.25)];
+        let expected = FeatureGeometry::LineString(LineString::new(coords(&pairs)));
+        let iso_z = wkb_with_extra_ordinates(1002, &[], &pairs, 1);
+        let iso_m = wkb_with_extra_ordinates(2002, &[], &pairs, 1);
+        let iso_zm = wkb_with_extra_ordinates(3002, &[], &pairs, 2);
+        let flagged_z = wkb_with_extra_ordinates(0x8000_0002, &[], &pairs, 1);
+        let flagged_zm_with_srid =
+            wkb_with_extra_ordinates(0xE000_0002, &4326u32.to_le_bytes(), &pairs, 2);
+        for wkb in [iso_z, iso_m, iso_zm, flagged_z, flagged_zm_with_srid] {
+            assert_eq!(read_wkb(&wkb).unwrap(), expected);
+        }
+    }
+
+    #[test]
+    fn a_multipoint_of_z_points_reads_each_member_type() {
+        let mut wkb = vec![1];
+        wkb.extend_from_slice(&1004u32.to_le_bytes());
+        wkb.extend_from_slice(&2u32.to_le_bytes());
+        for (x, y) in [(1.0, 2.0), (3.0, 4.0)] {
+            wkb.push(1);
+            wkb.extend_from_slice(&1001u32.to_le_bytes());
+            for ordinate in [x, y, 9.0] {
+                wkb.extend_from_slice(&f64::to_le_bytes(ordinate));
+            }
+        }
+        let expected = FeatureGeometry::MultiPoint(MultiPoint::new(vec![
+            Point::new(1.0, 2.0),
+            Point::new(3.0, 4.0),
+        ]));
+        assert_eq!(read_wkb(&wkb).unwrap(), expected);
     }
 }

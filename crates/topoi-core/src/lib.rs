@@ -22,6 +22,7 @@ mod rtree;
 mod validity;
 mod voronoi;
 mod wkb;
+mod wkt;
 
 pub use algorithms::{convex_hull, segment_intersection, simplify};
 pub use buffer::{JoinStyle, buffer_geometry, buffer_polygon, buffer_polygon_with_join};
@@ -50,3 +51,4 @@ pub use rtree::RTree;
 pub use validity::{ValidityIssue, ValidityKind, make_valid, validate};
 pub use voronoi::voronoi_polygons;
 pub use wkb::{read_geopackage_geometry, read_wkb, write_geopackage_geometry, write_wkb};
+pub use wkt::read_wkt;
