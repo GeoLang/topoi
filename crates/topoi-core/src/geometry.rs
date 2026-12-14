@@ -33,11 +33,14 @@ pub fn signed_ring_area(coords: &[Coord]) -> f64 {
     if n < 3 {
         return 0.0;
     }
+    // shoelace products of coordinates near 1e7 round to 1/128, more than a small ring's area, so measure from its first vertex
+    let origin = coords[0];
     let mut area = 0.0;
     for i in 0..n {
         let j = (i + 1) % n;
-        area += coords[i].x * coords[j].y;
-        area -= coords[j].x * coords[i].y;
+        let (xi, yi) = (coords[i].x - origin.x, coords[i].y - origin.y);
+        let (xj, yj) = (coords[j].x - origin.x, coords[j].y - origin.y);
+        area += xi * yj - xj * yi;
     }
     area / 2.0
 }

@@ -32,6 +32,23 @@ fn test_ring_area_unit_square() {
 }
 
 #[test]
+fn test_ring_area_of_a_small_ring_far_from_the_origin() {
+    // a 10 cm square with utm style coordinates
+    let ring = Ring::new(vec![
+        Coord::new(7404649.37, 6144522.85),
+        Coord::new(7404649.47, 6144522.85),
+        Coord::new(7404649.47, 6144522.95),
+        Coord::new(7404649.37, 6144522.95),
+        Coord::new(7404649.37, 6144522.85),
+    ]);
+    assert!(
+        (ring.signed_area() - 0.01).abs() < 1e-9,
+        "{}",
+        ring.signed_area()
+    );
+}
+
+#[test]
 fn test_ring_is_closed() {
     let closed = Ring::new(vec![
         Coord::new(0.0, 0.0),
