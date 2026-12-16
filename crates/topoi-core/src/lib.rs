@@ -44,7 +44,10 @@ pub use geometry::{
     signed_ring_area,
 };
 pub use grid::{hex_grid, square_grid};
-pub use overlay::{BooleanOp, PolygonSet, boolean_op, difference, intersection, union, xor};
+pub use overlay::{
+    BooleanOp, PolygonSet, boolean_op, difference, intersection, union,
+    union_keeping_collinear_vertices, xor,
+};
 pub use predicates::{contains, intersects};
 pub use raster::{GridWindow, rasterize};
 pub use rtree::RTree;

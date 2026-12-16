@@ -102,6 +102,19 @@ where
     A: PolygonSet + ?Sized,
     B: PolygonSet + ?Sized,
 {
+    overlay(subject, clip, op, OverlayOptions::ogc())
+}
+
+fn overlay<A, B>(
+    subject: &A,
+    clip: &B,
+    op: BooleanOp,
+    options: OverlayOptions<f64, i64>,
+) -> MultiPolygon
+where
+    A: PolygonSet + ?Sized,
+    B: PolygonSet + ?Sized,
+{
     let subj = to_shapes(subject.as_polygons());
     let clip = to_shapes(clip.as_polygons());
     // NonZero is correct because to_shapes normalizes exteriors to CCW and
@@ -110,7 +123,7 @@ where
     let shapes = FloatOverlay::<Coord, i64>::from_subj_and_clip_custom(
         &subj,
         &clip,
-        OverlayOptions::ogc(),
+        options,
         Solver::default(),
     )
     .overlay(overlay_rule(op), FillRule::NonZero);
@@ -124,6 +137,17 @@ where
     B: PolygonSet + ?Sized,
 {
     boolean_op(subject, clip, BooleanOp::Union)
+}
+
+pub fn union_keeping_collinear_vertices<A, B>(subject: &A, clip: &B) -> MultiPolygon
+where
+    A: PolygonSet + ?Sized,
+    B: PolygonSet + ?Sized,
+{
+    let mut options = OverlayOptions::ogc();
+    options.preserve_input_collinear = true;
+    options.preserve_output_collinear = true;
+    overlay(subject, clip, BooleanOp::Union, options)
 }
 
 /// Area covered by both operands.

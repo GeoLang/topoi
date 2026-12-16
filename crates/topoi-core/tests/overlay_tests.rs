@@ -365,3 +365,22 @@ fn test_merge_polygons_rejects_result_with_hole() {
     ];
     assert!(parcel::merge_polygons(&left, &right).is_none());
 }
+
+#[test]
+fn a_vertex_on_a_straight_edge_survives_only_the_union_that_keeps_it() {
+    let on_the_edge = Coord::new(2.0, 0.0);
+    let square = Polygon::new(
+        ring(&[(0.0, 0.0), (2.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0)]),
+        vec![],
+    );
+    let none: &[Polygon] = &[];
+    let has_vertex = |union: &MultiPolygon| {
+        let [polygon] = union.polygons() else {
+            panic!("{union:?}");
+        };
+        polygon.exterior().coords().contains(&on_the_edge)
+    };
+
+    assert!(!has_vertex(&union(&square, none)));
+    assert!(has_vertex(&union_keeping_collinear_vertices(&square, none)));
+}

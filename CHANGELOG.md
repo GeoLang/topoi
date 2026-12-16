@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-16: `union_keeping_collinear_vertices` is `union` without the
+  removal of vertices that lie on a straight line between their neighbours. A
+  border vertex on a parallel is on such a line in degrees, and is a bend once
+  projected.
 - 2026-11-27: `write_wkb` and `write_geopackage_geometry` encode a
   `FeatureGeometry` as little endian XY WKB, and as a GeoPackage blob with an
   XY envelope, or the empty flag and no envelope when it has no coordinates.
