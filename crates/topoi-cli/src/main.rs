@@ -91,6 +91,7 @@ fn main() {
             let result = boolean_op(&subject, &clip, op.into());
             let fc = FeatureCollection {
                 features: vec![Feature {
+                    id: None,
                     geometry: Some(FeatureGeometry::MultiPolygon(result)),
                     properties: HashMap::new(),
                 }],

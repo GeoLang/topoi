@@ -6,6 +6,11 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-17: `Feature` has an `id: Option<u64>`, read from and written to a
+  GeoJSON feature's `id`. An id that is a string, negative or not a whole number
+  is not read. `fc_buffer`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`,
+  `fc_make_valid`, `fc_spatial_join` and the `Clip` and `Difference` overlays
+  keep it. Code that builds a `Feature` with a struct literal has to set it.
 - 2026-12-16: `union_keeping_collinear_vertices` is `union` without the
   removal of vertices that lie on a straight line between their neighbours. A
   border vertex on a parallel is on such a line in degrees, and is a bend once

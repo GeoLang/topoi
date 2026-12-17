@@ -10,6 +10,7 @@ use std::io::{self, Write};
 /// A GeoJSON Feature with geometry and properties.
 #[derive(Debug, Clone)]
 pub struct Feature {
+    pub id: Option<u64>,
     pub geometry: Option<FeatureGeometry>,
     pub properties: HashMap<String, Value>,
 }
@@ -59,6 +60,7 @@ pub fn read_geojson(json: &str) -> Result<FeatureCollection, crate::Error> {
             let geom = parse_geometry(&value)?;
             Ok(FeatureCollection {
                 features: vec![Feature {
+                    id: None,
                     geometry: Some(geom),
                     properties: HashMap::new(),
                 }],
@@ -98,6 +100,9 @@ pub fn write_geojson_pretty(fc: &FeatureCollection) -> String {
 fn feature_to_value(feature: &Feature) -> Value {
     let mut obj = Map::new();
     obj.insert("type".into(), Value::String("Feature".into()));
+    if let Some(id) = feature.id {
+        obj.insert("id".into(), Value::from(id));
+    }
     match &feature.geometry {
         Some(geom) => obj.insert("geometry".into(), geometry_to_value(geom)),
         None => obj.insert("geometry".into(), Value::Null),
@@ -184,6 +189,7 @@ fn parse_feature(value: &Value) -> Option<Feature> {
         .and_then(|g| parse_geometry(g).ok());
 
     Some(Feature {
+        id: value.get("id").and_then(Value::as_u64),
         geometry,
         properties,
     })
@@ -372,6 +378,7 @@ mod tests {
         let fc = FeatureCollection {
             features: vec![
                 Feature {
+                    id: None,
                     geometry: Some(FeatureGeometry::Point(Point::new(10.0, 20.0))),
                     properties: {
                         let mut m = HashMap::new();
@@ -380,6 +387,7 @@ mod tests {
                     },
                 },
                 Feature {
+                    id: None,
                     geometry: Some(FeatureGeometry::LineString(LineString::new(vec![
                         Coord::new(0.0, 0.0),
                         Coord::new(1.0, 1.0),
@@ -407,6 +415,7 @@ mod tests {
     fn test_roundtrip_multipoint() {
         let fc = FeatureCollection {
             features: vec![Feature {
+                id: None,
                 geometry: Some(FeatureGeometry::MultiPoint(MultiPoint::new(vec![
                     Point::new(1.0, 2.0),
                     Point::new(3.0, 4.0),
@@ -429,6 +438,7 @@ mod tests {
     fn test_roundtrip_multilinestring() {
         let fc = FeatureCollection {
             features: vec![Feature {
+                id: None,
                 geometry: Some(FeatureGeometry::MultiLineString(MultiLineString::new(
                     vec![
                         LineString::new(vec![Coord::new(0.0, 0.0), Coord::new(1.0, 1.0)]),
@@ -466,6 +476,7 @@ mod tests {
         ]);
         let fc = FeatureCollection {
             features: vec![Feature {
+                id: None,
                 geometry: Some(FeatureGeometry::GeometryCollection(vec![
                     FeatureGeometry::LineString(LineString::new(vec![
                         Coord::new(0.0, 0.0),
@@ -542,6 +553,35 @@ mod tests {
                 assert_eq!(p.interiors()[0].coords().len(), 5);
             }
             _ => panic!("expected polygon"),
+        }
+    }
+
+    #[test]
+    fn test_feature_id_round_trips() {
+        let json = r#"{"type":"FeatureCollection","features":[
+            {"type":"Feature","id":7,"geometry":null,"properties":{}},
+            {"type":"Feature","geometry":null,"properties":{"id":3}}]}"#;
+        let read_ids = |json: &str| -> Vec<Option<u64>> {
+            let collection = read_geojson(json).unwrap();
+            collection
+                .features
+                .iter()
+                .map(|feature| feature.id)
+                .collect()
+        };
+        assert_eq!(read_ids(json), [Some(7), None]);
+
+        let written = write_geojson(&read_geojson(json).unwrap());
+        assert_eq!(read_ids(&written), [Some(7), None]);
+        assert_eq!(written.matches("\"id\"").count(), 2, "{written}");
+    }
+
+    #[test]
+    fn test_id_that_is_no_unsigned_integer_is_not_read() {
+        for id in ["\"a7\"", "-7", "7.5", "null"] {
+            let json =
+                format!(r#"{{"type":"Feature","id":{id},"geometry":null,"properties":{{}}}}"#);
+            assert_eq!(read_geojson(&json).unwrap().features[0].id, None, "{id}");
         }
     }
 }

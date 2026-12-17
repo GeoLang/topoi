@@ -37,6 +37,7 @@ fn props(pairs: &[(&str, Value)]) -> HashMap<String, Value> {
 
 fn feature(geometry: FeatureGeometry, pairs: &[(&str, Value)]) -> Feature {
     Feature {
+        id: None,
         geometry: Some(geometry),
         properties: props(pairs),
     }
@@ -105,6 +106,7 @@ fn test_fc_buffer_supports_negative_distance() {
 #[test]
 fn test_fc_buffer_passes_geometryless_features_through() {
     let input = fc(vec![Feature {
+        id: None,
         geometry: None,
         properties: props(&[("id", Value::from(7))]),
     }]);
@@ -584,4 +586,41 @@ fn test_ops_over_parsed_geojson() {
     assert_eq!(dissolved.features.len(), 1);
     assert!((area(dissolved.features[0].geometry.as_ref().unwrap()) - 32.0).abs() < EPS);
     assert_eq!(prop(&dissolved.features[0], "zone"), &Value::from("a"));
+}
+
+// --- ids ---
+
+#[test]
+fn test_ops_that_give_one_feature_for_one_feature_keep_its_id() {
+    let mut input = fc(vec![
+        polygon_feature(rect(0.0, 0.0, 4.0, 4.0), &[]),
+        polygon_feature(rect(10.0, 0.0, 14.0, 4.0), &[]),
+    ]);
+    input.features[0].id = Some(30);
+    input.features[1].id = Some(5);
+    let zones = fc(vec![polygon_feature(rect(2.0, 0.0, 12.0, 4.0), &[])]);
+    let overlay = |op| fc_overlay(&input, &zones, op).unwrap();
+    for (op, out) in [
+        ("buffer", fc_buffer(&input, 1.0, 8)),
+        ("centroid", fc_centroid(&input)),
+        ("simplify", fc_simplify(&input, 0.1)),
+        ("clip rect", fc_clip_rect(&input, 1.0, 1.0, 12.0, 3.0)),
+        ("make valid", fc_make_valid(&input).unwrap()),
+        ("clip", overlay(OverlayKind::Clip)),
+        ("difference", overlay(OverlayKind::Difference)),
+        (
+            "spatial join",
+            fc_spatial_join(&input, &zones, JoinPredicate::Intersects, "zone_").unwrap(),
+        ),
+    ] {
+        let ids: Vec<Option<u64>> = out.features.iter().map(|feature| feature.id).collect();
+        assert_eq!(ids, [Some(30), Some(5)], "{op}");
+    }
+
+    let intersection = overlay(OverlayKind::Intersection);
+    assert_eq!(intersection.features.len(), 2);
+    let dissolved = fc_dissolve(&input, None).unwrap();
+    for feature in intersection.features.iter().chain(&dissolved.features) {
+        assert_eq!(feature.id, None);
+    }
 }

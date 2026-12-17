@@ -1,7 +1,8 @@
 //! Feature-collection level operations, the unit a geoprocessing toolbox works
 //! in.
 //!
-//! Properties are carried across unless an op says otherwise. A feature with no
+//! Properties are carried across unless an op says otherwise, and so is the id
+//! where an op gives one feature for one feature. A feature with no
 //! geometry passes through untouched where the op maps geometries one to one
 //! (buffer, centroid, simplify, make_valid, spatial join) and is dropped where
 //! the op consumes geometry to decide what comes out (dissolve, overlay, clip,
@@ -40,8 +41,9 @@ pub fn fc_buffer(fc: &FeatureCollection, distance: f64, segments: usize) -> Feat
         .iter()
         .filter_map(|f| match &f.geometry {
             None => Some(f.clone()),
-            Some(g) => shape(buffer_geometry(g, distance, segments))
-                .map(|geom| feature(geom, f.properties.clone())),
+            Some(g) => {
+                shape(buffer_geometry(g, distance, segments)).map(|geom| with_geometry(f, geom))
+            }
         })
         .collect();
     FeatureCollection { features }
@@ -115,7 +117,7 @@ pub fn fc_overlay(
             .iter()
             .filter_map(|f| {
                 let g = f.geometry.as_ref()?;
-                clip_to_boundary(g, &boundary).map(|geom| feature(geom, f.properties.clone()))
+                clip_to_boundary(g, &boundary).map(|geom| with_geometry(f, geom))
             })
             .collect();
         return Ok(FeatureCollection { features });
@@ -154,7 +156,7 @@ pub fn fc_overlay(
                     .flat_map(|&h| clips[h].polygons.iter().cloned())
                     .collect();
                 if let Some(geom) = shape(difference(subject, &clip)) {
-                    features.push(feature(geom, f.properties.clone()));
+                    features.push(with_geometry(f, geom));
                 }
             }
             OverlayKind::Clip => unreachable!("handled above"),
@@ -235,6 +237,7 @@ pub fn fc_spatial_join(
             );
         }
         features.push(Feature {
+            id: f.id,
             geometry: Some(g.clone()),
             properties,
         });
@@ -341,15 +344,14 @@ pub fn fc_convex_hull(fc: &FeatureCollection) -> FeatureCollection {
 
 /// Replace every geometry with its centroid, keeping properties.
 pub fn fc_centroid(fc: &FeatureCollection) -> FeatureCollection {
-    let features =
-        fc.features
-            .iter()
-            .filter_map(|f| match &f.geometry {
-                None => Some(f.clone()),
-                Some(g) => centroid(g)
-                    .map(|c| feature(FeatureGeometry::Point(Point(c)), f.properties.clone())),
-            })
-            .collect();
+    let features = fc
+        .features
+        .iter()
+        .filter_map(|f| match &f.geometry {
+            None => Some(f.clone()),
+            Some(g) => centroid(g).map(|c| with_geometry(f, FeatureGeometry::Point(Point(c)))),
+        })
+        .collect();
     FeatureCollection { features }
 }
 
@@ -363,9 +365,7 @@ pub fn fc_simplify(fc: &FeatureCollection, tolerance: f64) -> FeatureCollection 
         .iter()
         .filter_map(|f| match &f.geometry {
             None => Some(f.clone()),
-            Some(g) => {
-                simplify_geometry(g, tolerance).map(|geom| feature(geom, f.properties.clone()))
-            }
+            Some(g) => simplify_geometry(g, tolerance).map(|geom| with_geometry(f, geom)),
         })
         .collect();
     FeatureCollection { features }
@@ -447,7 +447,7 @@ pub fn fc_clip_rect(
         .iter()
         .filter_map(|f| {
             let g = f.geometry.as_ref()?;
-            clip_geometry(g, &rect, &boundary).map(|geom| feature(geom, f.properties.clone()))
+            clip_geometry(g, &rect, &boundary).map(|geom| with_geometry(f, geom))
         })
         .collect();
     FeatureCollection { features }
@@ -602,7 +602,7 @@ pub fn fc_make_valid(fc: &FeatureCollection) -> Result<FeatureCollection, Error>
             None => features.push(f.clone()),
             Some(g) => {
                 let geom = make_valid(g).map_err(|e| at(i, e))?;
-                features.push(feature(geom, f.properties.clone()));
+                features.push(with_geometry(f, geom));
             }
         }
     }
@@ -634,8 +634,17 @@ fn clip_layer<'a>(fc: &'a FeatureCollection, op: &str) -> Result<Vec<ClipFeature
     Ok(layer)
 }
 
+fn with_geometry(source: &Feature, geometry: FeatureGeometry) -> Feature {
+    Feature {
+        id: source.id,
+        geometry: Some(geometry),
+        properties: source.properties.clone(),
+    }
+}
+
 fn feature(geometry: FeatureGeometry, properties: Properties) -> Feature {
     Feature {
+        id: None,
         geometry: Some(geometry),
         properties,
     }
