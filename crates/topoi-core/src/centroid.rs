@@ -135,12 +135,15 @@ fn ring_centroid(coords: &[Coord]) -> Option<(f64, Coord)> {
     if n < 3 {
         return None;
     }
+    // products of lon/lat degrees round by more than a small building's area, so measure from its first vertex
+    let origin = coords[0];
+    let from_origin = |c: Coord| Coord::new(c.x - origin.x, c.y - origin.y);
     let mut area2 = 0.0;
     let mut cx = 0.0;
     let mut cy = 0.0;
     for i in 0..n {
-        let a = coords[i];
-        let b = coords[(i + 1) % n];
+        let a = from_origin(coords[i]);
+        let b = from_origin(coords[(i + 1) % n]);
         let cross = a.x * b.y - b.x * a.y;
         area2 += cross;
         cx += (a.x + b.x) * cross;
@@ -151,7 +154,7 @@ fn ring_centroid(coords: &[Coord]) -> Option<(f64, Coord)> {
     }
     Some((
         area2 / 2.0,
-        Coord::new(cx / (3.0 * area2), cy / (3.0 * area2)),
+        Coord::new(origin.x + cx / (3.0 * area2), origin.y + cy / (3.0 * area2)),
     ))
 }
 

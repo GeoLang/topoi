@@ -28,6 +28,15 @@ fn rectangle() -> impl Strategy<Value = Polygon> {
         .prop_map(|(x, y, w, h)| polygon(&[(x, y), (x + w, y), (x + w, y + h), (x, y + h)]))
 }
 
+fn scattered_points() -> impl Strategy<Value = Vec<(f64, f64)>> {
+    prop::collection::vec((-100.0f64..100.0, -100.0f64..100.0), 3..50)
+}
+
+fn repeated_and_collinear_points() -> impl Strategy<Value = Vec<(f64, f64)>> {
+    let grid_point = (-10i32..10, -10i32..10).prop_map(|(x, y)| (f64::from(x), f64::from(y)));
+    prop::collection::vec(grid_point, 3..50)
+}
+
 proptest! {
     /// Ring area is always non-negative for CCW rings.
     #[test]
@@ -49,14 +58,19 @@ proptest! {
     /// Convex hull always contains all input points.
     #[test]
     fn convex_hull_contains_all_points(
-        coords in prop::collection::vec((-100.0f64..100.0, -100.0f64..100.0), 3..50)
+        coords in prop_oneof![scattered_points(), repeated_and_collinear_points()]
     ) {
         let points: Vec<Coord> = coords.iter()
             .map(|(x, y)| Coord::new(*x, *y))
             .collect();
         let hull = convex_hull(&points);
-        // Hull area should be >= 0
-        prop_assert!(hull.area() >= 0.0);
+        for edge in hull.exterior().coords().windows(2) {
+            for point in &points {
+                let left_of_edge = (edge[1].x - edge[0].x) * (point.y - edge[0].y)
+                    - (edge[1].y - edge[0].y) * (point.x - edge[0].x);
+                prop_assert!(left_of_edge >= -1e-9, "{point:?} is outside {edge:?}");
+            }
+        }
     }
 
     /// Distance is symmetric: d(a,b) == d(b,a).

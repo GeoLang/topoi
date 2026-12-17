@@ -1,47 +1,22 @@
 use crate::geometry::{Coord, Polygon, Ring};
 
-/// Compute the convex hull of a set of points using the Graham scan algorithm.
+/// Compute the convex hull of a set of points using Andrew's monotone chain algorithm.
 pub fn convex_hull(points: &[Coord]) -> Polygon {
-    if points.len() < 3 {
-        return Polygon::new(Ring::new(points.to_vec()), vec![]);
-    }
-
-    // Find the lowest point (and leftmost if tied)
-    let mut start = 0;
-    for i in 1..points.len() {
-        if points[i].y < points[start].y
-            || (points[i].y == points[start].y && points[i].x < points[start].x)
-        {
-            start = i;
-        }
-    }
-
-    let pivot = points[start];
-
-    // Sort by polar angle relative to pivot
-    let mut sorted: Vec<Coord> = points.to_vec();
-    sorted.swap(0, start);
-    sorted[1..].sort_by(|a, b| {
-        let angle_a = (a.y - pivot.y).atan2(a.x - pivot.x);
-        let angle_b = (b.y - pivot.y).atan2(b.x - pivot.x);
-        angle_a
-            .partial_cmp(&angle_b)
+    let mut sorted = points.to_vec();
+    sorted.sort_by(|a, b| {
+        (a.y, a.x)
+            .partial_cmp(&(b.y, b.x))
             .unwrap_or(std::cmp::Ordering::Equal)
     });
-
-    // Graham scan
-    let mut hull: Vec<Coord> = Vec::new();
-    for p in &sorted {
-        while hull.len() >= 2 {
-            let n = hull.len();
-            if cross(&hull[n - 2], &hull[n - 1], p) <= 0.0 {
-                hull.pop();
-            } else {
-                break;
-            }
-        }
-        hull.push(*p);
+    sorted.dedup();
+    if sorted.len() < 3 {
+        return Polygon::new(Ring::new(sorted), vec![]);
     }
+
+    let mut hull = left_turning_chain(sorted.iter());
+    hull.pop();
+    hull.extend(left_turning_chain(sorted.iter().rev()));
+    hull.pop();
 
     // Close the ring
     if hull.len() >= 3 {
@@ -49,6 +24,19 @@ pub fn convex_hull(points: &[Coord]) -> Polygon {
     }
 
     Polygon::new(Ring::new(hull), vec![])
+}
+
+fn left_turning_chain<'a>(points: impl Iterator<Item = &'a Coord>) -> Vec<Coord> {
+    let mut chain: Vec<Coord> = Vec::new();
+    for point in points {
+        while let [.., previous, last] = chain.as_slice()
+            && cross(previous, last, point) <= 0.0
+        {
+            chain.pop();
+        }
+        chain.push(*point);
+    }
+    chain
 }
 
 /// Cross product of vectors OA and OB (positive = CCW turn).
@@ -112,7 +100,7 @@ pub fn simplify(coords: &[Coord], epsilon: f64) -> Vec<Coord> {
         return coords.to_vec();
     }
 
-    // Find the point with the maximum distance from the line between first and last
+    // Find the point with the maximum distance from the segment between first and last
     let mut max_dist = 0.0;
     let mut max_idx = 0;
 
@@ -120,7 +108,7 @@ pub fn simplify(coords: &[Coord], epsilon: f64) -> Vec<Coord> {
     let last = coords[coords.len() - 1];
 
     for (i, coord) in coords.iter().enumerate().skip(1).take(coords.len() - 2) {
-        let d = point_to_line_distance(coord, &first, &last);
+        let d = point_to_segment_distance(coord, &first, &last);
         if d > max_dist {
             max_dist = d;
             max_idx = i;
@@ -139,17 +127,19 @@ pub fn simplify(coords: &[Coord], epsilon: f64) -> Vec<Coord> {
     }
 }
 
-fn point_to_line_distance(point: &Coord, line_start: &Coord, line_end: &Coord) -> f64 {
-    let dx = line_end.x - line_start.x;
-    let dy = line_end.y - line_start.y;
+fn point_to_segment_distance(point: &Coord, start: &Coord, end: &Coord) -> f64 {
+    let dx = end.x - start.x;
+    let dy = end.y - start.y;
     let len_sq = dx * dx + dy * dy;
 
     if len_sq == 0.0 {
-        return point.distance_to(line_start);
+        return point.distance_to(start);
     }
 
-    let numerator = ((point.x - line_start.x) * dy - (point.y - line_start.y) * dx).abs();
-    numerator / len_sq.sqrt()
+    let offset_x = point.x - start.x;
+    let offset_y = point.y - start.y;
+    let fraction = ((offset_x * dx + offset_y * dy) / len_sq).clamp(0.0, 1.0);
+    (offset_x - fraction * dx).hypot(offset_y - fraction * dy)
 }
 
 #[cfg(test)]

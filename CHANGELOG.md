@@ -35,6 +35,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-17: `convex_hull` and `fc_convex_hull` of a ring that starts at its
+  lowest left corner, such as a bbox polygon, dropped the lower right corner and
+  came back as a triangle with half the area.
+- 2026-12-17: `centroid`, `fc_centroid` and `Polygon::centroid` of a 10 m
+  building in lon/lat, UTM or Web Mercator were off by metres, up to 250 m.
+- 2026-12-17: `simplify` and `fc_simplify` reduced a line that goes out and comes
+  back near its start to the short segment between its two ends.
 - 2026-12-13: `signed_ring_area` measures from the ring's first vertex. With coordinates near 1e7 it rounded to 1/128, so a small ring far from the origin got a wrong area or winding, and overlays reversed it into a hole.
 - 2026-11-27: `validate` no longer reports `HoleOutsideShell` for a hole whose vertex lies on the exterior ring, which OGC allows. Ray casting put such a vertex on either side depending on the edge, so 38 holes of a valid WorldCover class 60 union were flagged where GEOS finds none.
 - 2026-08-21: `intersects` on polygons tests ring edge crossings and vertex

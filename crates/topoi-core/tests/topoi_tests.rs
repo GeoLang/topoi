@@ -147,6 +147,24 @@ fn test_polygon_centroid() {
     assert!((c.y - 2.0).abs() < 1e-10);
 }
 
+#[test]
+fn test_centroid_of_a_ten_meter_building_in_lon_lat() {
+    let building = Polygon::from_coords(&[
+        Coord::new(-74.006, 40.7128),
+        Coord::new(-74.005897365, 40.712845219),
+        Coord::new(-74.005956621, 40.712923539),
+        Coord::new(-74.006059256, 40.712878321),
+        Coord::new(-74.006, 40.7128),
+    ]);
+    // the same formula in exact rational arithmetic
+    let expected = Coord::new(-74.0059783105546, 40.71286176967783);
+
+    let of_geometry = centroid(&geojson::FeatureGeometry::Polygon(building.clone())).unwrap();
+    for c in [building.centroid(), of_geometry] {
+        assert!(c.distance_to(&expected) < 1e-12, "{c:?} != {expected:?}");
+    }
+}
+
 // ═══════════════════════════════════════════════════════════════════════════
 // Envelope tests
 // ═══════════════════════════════════════════════════════════════════════════
@@ -361,6 +379,18 @@ fn test_convex_hull_square() {
 }
 
 #[test]
+fn test_convex_hull_of_a_closed_bbox_ring_is_that_ring() {
+    let bbox = [
+        Coord::new(-74.1, 40.6),
+        Coord::new(-73.9, 40.6),
+        Coord::new(-73.9, 40.8),
+        Coord::new(-74.1, 40.8),
+        Coord::new(-74.1, 40.6),
+    ];
+    assert_eq!(convex_hull(&bbox).exterior().coords(), bbox);
+}
+
+#[test]
 fn test_convex_hull_triangle() {
     let points = vec![
         Coord::new(0.0, 0.0),
@@ -459,6 +489,21 @@ fn test_simplify_removes_redundant() {
     ];
     let result = simplify(&coords, 0.1);
     assert!(result.len() < coords.len());
+}
+
+#[test]
+fn test_simplify_keeps_the_far_end_of_an_out_and_back_line() {
+    let out_and_back = [
+        Coord::new(0.0, 0.0),
+        Coord::new(5000.0, 0.5),
+        Coord::new(10000.0, 0.0),
+        Coord::new(5000.0, -0.5),
+        Coord::new(10.0, 0.0),
+    ];
+    assert_eq!(
+        simplify(&out_and_back, 1.0),
+        [out_and_back[0], out_and_back[2], out_and_back[4]]
+    );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
