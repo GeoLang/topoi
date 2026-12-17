@@ -33,12 +33,22 @@ All notable changes to this project will be documented in this file.
   which returns an `Option` and made the snippet fail to compile. The docs page
   carries the CI badge instead of a hardcoded green one.
 
+### Removed
+
+- 2026-12-17: `Polygon::centroid`, which ignored holes and gave NaN for a polygon with no
+  area. `centroid(&FeatureGeometry::Polygon(polygon))` takes both into account.
+
 ### Fixed
 
+- 2026-12-17: `read_geojson` filled a polygon's hole when one of its coordinates did not
+  parse, and turned any other geometry that did not parse into a feature with no
+  geometry. Both are errors that name the feature index, and so is an unknown geometry
+  type. A `null` geometry, and a Point or Polygon with an empty `coordinates` array, are
+  still read as no geometry.
 - 2026-12-17: `convex_hull` and `fc_convex_hull` of a ring that starts at its
   lowest left corner, such as a bbox polygon, dropped the lower right corner and
   came back as a triangle with half the area.
-- 2026-12-17: `centroid`, `fc_centroid` and `Polygon::centroid` of a 10 m
+- 2026-12-17: `centroid` and `fc_centroid` of a 10 m
   building in lon/lat, UTM or Web Mercator were off by metres, up to 250 m.
 - 2026-12-17: `simplify` and `fc_simplify` reduced a line that goes out and comes
   back near its start to the short segment between its two ends.

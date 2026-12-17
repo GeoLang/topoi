@@ -24,7 +24,7 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Validity**: `validate` reports too few points, repeated vertices, ring self-intersection and holes reaching outside their shell. `make_valid` runs polygons through a self-overlay, which splits a bowtie into a multipolygon and normalizes winding, and drops repeated vertices from lines
 - **Rasterization**: `rasterize` burns geometry-value pairs onto a `GridWindow`, polygons by scanline, lines by grid traversal, points by half-open cell membership, so tiled output matches whole-window output along pixel-aligned seams
 - **R-tree spatial index**: bulk-loaded, bounding-box queries, nearest-neighbor
-- **GeoJSON I/O**: read/write FeatureCollections over the full RFC 7946 geometry model, nested GeometryCollections included
+- **GeoJSON I/O**: read/write FeatureCollections over the full RFC 7946 geometry model, nested GeometryCollections included. A geometry that does not parse is an error with the feature index
 - **Binary geometry**: read and write WKB and GeoPackage geometry blobs in Rust
 - **FeatureCollection operations**: `fc_buffer`, `fc_dissolve`, `fc_overlay` (intersection, difference, clip), `fc_spatial_join` (intersects, within, nearest), `fc_convex_hull`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`, `fc_voronoi`, `fc_grid`, `fc_validate` and `fc_make_valid`, all keeping feature properties
 - **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons

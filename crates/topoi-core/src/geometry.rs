@@ -152,33 +152,6 @@ impl Polygon {
         let holes_area: f64 = self.interiors.iter().map(|r| r.area()).sum();
         ext_area - holes_area
     }
-
-    pub fn centroid(&self) -> Coord {
-        let coords = self.exterior.coords();
-        let n = coords.len();
-        if n == 0 {
-            return Coord::new(0.0, 0.0);
-        }
-        // products of lon/lat degrees round by more than a small building's area, so measure from its first vertex
-        let origin = coords[0];
-        let mut cx = 0.0;
-        let mut cy = 0.0;
-        let mut signed_area = 0.0;
-        for i in 0..n - 1 {
-            let x0 = coords[i].x - origin.x;
-            let y0 = coords[i].y - origin.y;
-            let x1 = coords[i + 1].x - origin.x;
-            let y1 = coords[i + 1].y - origin.y;
-            let a = x0 * y1 - x1 * y0;
-            signed_area += a;
-            cx += (x0 + x1) * a;
-            cy += (y0 + y1) * a;
-        }
-        signed_area *= 0.5;
-        cx /= 6.0 * signed_area;
-        cy /= 6.0 * signed_area;
-        Coord::new(origin.x + cx, origin.y + cy)
-    }
 }
 
 /// A collection of points.

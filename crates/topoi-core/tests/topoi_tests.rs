@@ -142,7 +142,7 @@ fn test_polygon_centroid() {
         Coord::new(0.0, 0.0),
     ]);
     let poly = Polygon::new(ext, vec![]);
-    let c = poly.centroid();
+    let c = centroid(&geojson::FeatureGeometry::Polygon(poly)).unwrap();
     assert!((c.x - 2.0).abs() < 1e-10);
     assert!((c.y - 2.0).abs() < 1e-10);
 }
@@ -159,10 +159,8 @@ fn test_centroid_of_a_ten_meter_building_in_lon_lat() {
     // the same formula in exact rational arithmetic
     let expected = Coord::new(-74.0059783105546, 40.71286176967783);
 
-    let of_geometry = centroid(&geojson::FeatureGeometry::Polygon(building.clone())).unwrap();
-    for c in [building.centroid(), of_geometry] {
-        assert!(c.distance_to(&expected) < 1e-12, "{c:?} != {expected:?}");
-    }
+    let c = centroid(&geojson::FeatureGeometry::Polygon(building)).unwrap();
+    assert!(c.distance_to(&expected) < 1e-12, "{c:?} != {expected:?}");
 }
 
 // ═══════════════════════════════════════════════════════════════════════════

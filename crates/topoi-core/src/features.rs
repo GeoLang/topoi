@@ -756,7 +756,7 @@ fn unsupported_join(index: usize, geometry: &FeatureGeometry, predicate: JoinPre
 }
 
 /// Point an error at the feature it came from.
-fn at(index: usize, error: Error) -> Error {
+pub(crate) fn at(index: usize, error: Error) -> Error {
     match error {
         Error::InvalidGeometry(m) => Error::InvalidGeometry(format!("feature {index}: {m}")),
         Error::TopologyError(m) => Error::TopologyError(format!("feature {index}: {m}")),

@@ -1,5 +1,6 @@
 //! GeoJSON reader/writer for Topoi geometry types.
 
+use crate::features::at;
 use crate::geometry::{
     Coord, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon, Ring,
 };
@@ -46,16 +47,16 @@ pub fn read_geojson(json: &str) -> Result<FeatureCollection, crate::Error> {
                 .and_then(|f| f.as_array())
                 .ok_or_else(|| crate::Error::ParseError("missing features array".into()))?;
 
-            let features: Vec<Feature> = features_val.iter().filter_map(parse_feature).collect();
+            let features = features_val
+                .iter()
+                .enumerate()
+                .map(|(index, feature)| parse_feature(feature).map_err(|e| at(index, e)))
+                .collect::<Result<Vec<_>, _>>()?;
             Ok(FeatureCollection { features })
         }
-        Some("Feature") => {
-            let feature = parse_feature(&value)
-                .ok_or_else(|| crate::Error::ParseError("invalid feature".into()))?;
-            Ok(FeatureCollection {
-                features: vec![feature],
-            })
-        }
+        Some("Feature") => Ok(FeatureCollection {
+            features: vec![parse_feature(&value)?],
+        }),
         Some(geom_type) if is_geometry_type(geom_type) => {
             let geom = parse_geometry(&value)?;
             Ok(FeatureCollection {
@@ -176,7 +177,14 @@ fn coord_to_value(c: &Coord) -> Value {
     Value::Array(vec![Value::from(c.x), Value::from(c.y)])
 }
 
-fn parse_feature(value: &Value) -> Option<Feature> {
+fn is_empty_point_or_polygon(geometry: &Value) -> bool {
+    matches!(geometry["type"].as_str(), Some("Point" | "Polygon"))
+        && geometry["coordinates"]
+            .as_array()
+            .is_some_and(Vec::is_empty)
+}
+
+fn parse_feature(value: &Value) -> Result<Feature, crate::Error> {
     let properties = value
         .get("properties")
         .and_then(|p| p.as_object())
@@ -185,10 +193,12 @@ fn parse_feature(value: &Value) -> Option<Feature> {
 
     let geometry = value
         .get("geometry")
-        .filter(|g| !g.is_null())
-        .and_then(|g| parse_geometry(g).ok());
+        // rfc 7946 lets readers take an empty coordinates array as a null geometry
+        .filter(|g| !g.is_null() && !is_empty_point_or_polygon(g))
+        .map(parse_geometry)
+        .transpose()?;
 
-    Some(Feature {
+    Ok(Feature {
         id: value.get("id").and_then(Value::as_u64),
         geometry,
         properties,
@@ -284,10 +294,10 @@ fn parse_polygon_rings(rings: &[Value]) -> Result<Polygon, crate::Error> {
         return Err(crate::Error::ParseError("empty polygon".into()));
     }
     let exterior_coords = parse_coord_array(&rings[0])?;
-    let interiors: Vec<Ring> = rings[1..]
+    let interiors = rings[1..]
         .iter()
-        .filter_map(|r| parse_coord_array(r).ok().map(Ring::new))
-        .collect();
+        .map(|r| parse_coord_array(r).map(Ring::new))
+        .collect::<Result<Vec<_>, _>>()?;
 
     Ok(Polygon::new(Ring::new(exterior_coords), interiors))
 }
@@ -553,6 +563,43 @@ mod tests {
                 assert_eq!(p.interiors()[0].coords().len(), 5);
             }
             _ => panic!("expected polygon"),
+        }
+    }
+
+    fn collection_with_second_geometry(geometry: &str) -> String {
+        format!(
+            r#"{{"type":"FeatureCollection","features":[
+            {{"type":"Feature","geometry":{{"type":"Point","coordinates":[1,2]}},"properties":{{}}}},
+            {{"type":"Feature","geometry":{geometry},"properties":{{}}}}]}}"#
+        )
+    }
+
+    #[test]
+    fn test_a_geometry_that_does_not_parse_is_an_error_with_the_feature_index() {
+        for geometry in [
+            r#"{"type":"Polygon","coordinates":[[[0,0],[9,0],[9,9],[0,0]],[[2,1],[null,1],[3,2],[2,1]]]}"#,
+            r#"{"type":"Polygon","coordinates":[[[0,0],[9,null],[9,9],[0,0]]]}"#,
+            r#"{"type":"Point","coordinates":[1]}"#,
+            r#"{"type":"Circle","coordinates":[1,2]}"#,
+            r#"{"coordinates":[1,2]}"#,
+        ] {
+            let error = read_geojson(&collection_with_second_geometry(geometry))
+                .expect_err(geometry)
+                .to_string();
+            assert!(error.contains("feature 1"), "{geometry}: {error}");
+        }
+    }
+
+    #[test]
+    fn test_a_null_or_empty_geometry_is_read_as_no_geometry() {
+        for geometry in [
+            "null",
+            r#"{"type":"Point","coordinates":[]}"#,
+            r#"{"type":"Polygon","coordinates":[]}"#,
+        ] {
+            let collection = read_geojson(&collection_with_second_geometry(geometry)).unwrap();
+            assert!(collection.features[0].geometry.is_some(), "{geometry}");
+            assert!(collection.features[1].geometry.is_none(), "{geometry}");
         }
     }
 
