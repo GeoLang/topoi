@@ -81,7 +81,8 @@ topoi uses JOSM's method, which gives exact right angles, with QGIS's
   by its quarter turns. All vertices rotate about the pivot by minus the
   heading, runs of horizontal segments get their mean y, runs of vertical
   segments their mean x, and the vertices rotate back. The pivot is the
-  line's first vertex or the outer ring's centroid.
+  line's first vertex or the outer ring's centroid from
+  `centroid::ring_centroid`, made `pub(crate)`.
 - A near-straight vertex sits inside a run, so it ends exactly on the
   straight line through its neighbours. It stays in the output, and the
   vertex count is unchanged.
@@ -209,8 +210,9 @@ New shared helpers in `algorithms.rs`:
   clipping near parallel lines, so that is a separate change.
 - `pub(crate) fn closest_point_on_segment(point, start, end) -> ClosestPoint`
   with `ClosestPoint { point, along, distance }`, for touches and edge
-  snapping. `point_to_line_distance` measures to the infinite line and
-  stays as it is.
+  snapping. It replaces the private `point_to_segment_distance`, which
+  computes the same clamped fraction, and `simplify` reads its
+  `distance`.
 - `pub(crate) fn segments_of(geometry: &FeatureGeometry) -> Vec<[Coord; 2]>`
   in `features.rs` beside `collect_coords`, which walks the same variants,
   for the extend and trim target and the snap index.
