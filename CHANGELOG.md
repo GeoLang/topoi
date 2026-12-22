@@ -6,6 +6,9 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-21: `Feature::id` is an `Option<FeatureId>`, a string or a JSON number,
+  so a string, negative or fractional GeoJSON id is kept too. An id of another
+  type fails the read, and `null` counts as no id.
 - 2026-12-17: `Feature` has an `id: Option<u64>`, read from and written to a
   GeoJSON feature's `id`. An id that is a string, negative or not a whole number
   is not read. `fc_buffer`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`,

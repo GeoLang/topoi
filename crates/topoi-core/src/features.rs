@@ -237,7 +237,7 @@ pub fn fc_spatial_join(
             );
         }
         features.push(Feature {
-            id: f.id,
+            id: f.id.clone(),
             geometry: Some(g.clone()),
             properties,
         });
@@ -636,7 +636,7 @@ fn clip_layer<'a>(fc: &'a FeatureCollection, op: &str) -> Result<Vec<ClipFeature
 
 fn with_geometry(source: &Feature, geometry: FeatureGeometry) -> Feature {
     Feature {
-        id: source.id,
+        id: source.id.clone(),
         geometry: Some(geometry),
         properties: source.properties.clone(),
     }

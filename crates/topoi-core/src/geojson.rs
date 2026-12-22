@@ -4,14 +4,35 @@ use crate::features::at;
 use crate::geometry::{
     Coord, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon, Ring,
 };
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
 use std::io::{self, Write};
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FeatureId {
+    Number(Number),
+    String(String),
+}
+
+impl From<u64> for FeatureId {
+    fn from(id: u64) -> Self {
+        FeatureId::Number(id.into())
+    }
+}
+
+impl From<FeatureId> for Value {
+    fn from(id: FeatureId) -> Self {
+        match id {
+            FeatureId::Number(number) => Value::Number(number),
+            FeatureId::String(text) => Value::String(text),
+        }
+    }
+}
 
 /// A GeoJSON Feature with geometry and properties.
 #[derive(Debug, Clone)]
 pub struct Feature {
-    pub id: Option<u64>,
+    pub id: Option<FeatureId>,
     pub geometry: Option<FeatureGeometry>,
     pub properties: HashMap<String, Value>,
 }
@@ -101,8 +122,8 @@ pub fn write_geojson_pretty(fc: &FeatureCollection) -> String {
 fn feature_to_value(feature: &Feature) -> Value {
     let mut obj = Map::new();
     obj.insert("type".into(), Value::String("Feature".into()));
-    if let Some(id) = feature.id {
-        obj.insert("id".into(), Value::from(id));
+    if let Some(id) = &feature.id {
+        obj.insert("id".into(), id.clone().into());
     }
     match &feature.geometry {
         Some(geom) => obj.insert("geometry".into(), geometry_to_value(geom)),
@@ -198,8 +219,19 @@ fn parse_feature(value: &Value) -> Result<Feature, crate::Error> {
         .map(parse_geometry)
         .transpose()?;
 
+    let id = match value.get("id") {
+        None | Some(Value::Null) => None,
+        Some(Value::Number(number)) => Some(FeatureId::Number(number.clone())),
+        Some(Value::String(text)) => Some(FeatureId::String(text.clone())),
+        Some(other) => {
+            return Err(crate::Error::ParseError(format!(
+                "feature id {other} is not a string or a number"
+            )));
+        }
+    };
+
     Ok(Feature {
-        id: value.get("id").and_then(Value::as_u64),
+        id,
         geometry,
         properties,
     })
@@ -603,32 +635,53 @@ mod tests {
         }
     }
 
-    #[test]
-    fn test_feature_id_round_trips() {
-        let json = r#"{"type":"FeatureCollection","features":[
-            {"type":"Feature","id":7,"geometry":null,"properties":{}},
-            {"type":"Feature","geometry":null,"properties":{"id":3}}]}"#;
-        let read_ids = |json: &str| -> Vec<Option<u64>> {
-            let collection = read_geojson(json).unwrap();
-            collection
-                .features
-                .iter()
-                .map(|feature| feature.id)
-                .collect()
-        };
-        assert_eq!(read_ids(json), [Some(7), None]);
-
-        let written = write_geojson(&read_geojson(json).unwrap());
-        assert_eq!(read_ids(&written), [Some(7), None]);
-        assert_eq!(written.matches("\"id\"").count(), 2, "{written}");
+    fn feature_with_id(id: &str) -> String {
+        format!(
+            r#"{{"type":"FeatureCollection","features":[{{"type":"Feature","id":{id},"geometry":null,"properties":{{"id":3}}}}]}}"#
+        )
     }
 
     #[test]
-    fn test_id_that_is_no_unsigned_integer_is_not_read() {
-        for id in ["\"a7\"", "-7", "7.5", "null"] {
-            let json =
-                format!(r#"{{"type":"Feature","id":{id},"geometry":null,"properties":{{}}}}"#);
-            assert_eq!(read_geojson(&json).unwrap().features[0].id, None, "{id}");
+    fn test_string_and_number_ids_round_trip() {
+        for id in [
+            "7",
+            "0",
+            "-7",
+            "7.5",
+            "18446744073709551615",
+            r#""a7""#,
+            r#""7""#,
+            r#""""#,
+        ] {
+            let collection = read_geojson(&feature_with_id(id)).unwrap();
+            for written in [
+                write_geojson(&collection),
+                write_geojson_pretty(&collection),
+            ] {
+                let written: Value = serde_json::from_str(&written).unwrap();
+                let feature = &written["features"][0];
+                assert_eq!(feature["id"].to_string(), id);
+                assert_eq!(feature["properties"]["id"], 3);
+            }
+        }
+    }
+
+    #[test]
+    fn test_a_feature_without_an_id_is_written_without_one() {
+        let absent = r#"{"type":"Feature","geometry":null,"properties":{"id":3}}"#;
+        for json in [absent, &feature_with_id("null")] {
+            let collection = read_geojson(json).unwrap();
+            assert_eq!(collection.features[0].id, None);
+            let written: Value = serde_json::from_str(&write_geojson(&collection)).unwrap();
+            assert_eq!(written["features"][0].get("id"), None);
+        }
+    }
+
+    #[test]
+    fn test_an_id_that_is_no_string_or_number_fails_the_read() {
+        for id in ["true", "[7]", r#"{"a":7}"#] {
+            let error = read_geojson(&feature_with_id(id)).unwrap_err().to_string();
+            assert!(error.contains(&format!("feature id {id}")), "{error}");
         }
     }
 }

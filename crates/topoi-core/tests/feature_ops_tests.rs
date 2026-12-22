@@ -3,7 +3,7 @@
 
 use serde_json::Value;
 use std::collections::HashMap;
-use topoi_core::geojson::{Feature, FeatureCollection, FeatureGeometry, read_geojson};
+use topoi_core::geojson::{Feature, FeatureCollection, FeatureGeometry, FeatureId, read_geojson};
 use topoi_core::*;
 
 const EPS: f64 = 1e-9;
@@ -596,8 +596,13 @@ fn test_ops_that_give_one_feature_for_one_feature_keep_its_id() {
         polygon_feature(rect(0.0, 0.0, 4.0, 4.0), &[]),
         polygon_feature(rect(10.0, 0.0, 14.0, 4.0), &[]),
     ]);
-    input.features[0].id = Some(30);
-    input.features[1].id = Some(5);
+    let expected_ids = [
+        Some(FeatureId::String("a7".into())),
+        Some(FeatureId::from(5)),
+    ];
+    for (feature, id) in input.features.iter_mut().zip(&expected_ids) {
+        feature.id = id.clone();
+    }
     let zones = fc(vec![polygon_feature(rect(2.0, 0.0, 12.0, 4.0), &[])]);
     let overlay = |op| fc_overlay(&input, &zones, op).unwrap();
     for (op, out) in [
@@ -613,8 +618,12 @@ fn test_ops_that_give_one_feature_for_one_feature_keep_its_id() {
             fc_spatial_join(&input, &zones, JoinPredicate::Intersects, "zone_").unwrap(),
         ),
     ] {
-        let ids: Vec<Option<u64>> = out.features.iter().map(|feature| feature.id).collect();
-        assert_eq!(ids, [Some(30), Some(5)], "{op}");
+        let ids: Vec<Option<FeatureId>> = out
+            .features
+            .iter()
+            .map(|feature| feature.id.clone())
+            .collect();
+        assert_eq!(ids, expected_ids, "{op}");
     }
 
     let intersection = overlay(OverlayKind::Intersection);
