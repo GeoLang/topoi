@@ -47,25 +47,62 @@ fn cross(o: &Coord, a: &Coord, b: &Coord) -> f64 {
 /// Test if two line segments (p1-p2) and (p3-p4) intersect.
 /// Returns the intersection point if they do.
 pub fn segment_intersection(p1: Coord, p2: Coord, p3: Coord, p4: Coord) -> Option<Coord> {
+    match line_crossing(p1, p2, p3, p4) {
+        Some(crossing) => crossing.is_on_both_segments().then_some(crossing.point),
+        None => collinear_overlap(p1, p2, p3, p4),
+    }
+}
+
+pub(crate) struct LineCrossing {
+    pub(crate) point: Coord,
+    pub(crate) along_first: f64,
+    pub(crate) along_second: f64,
+}
+
+impl LineCrossing {
+    pub(crate) fn is_on_both_segments(&self) -> bool {
+        (0.0..=1.0).contains(&self.along_first) && (0.0..=1.0).contains(&self.along_second)
+    }
+}
+
+pub(crate) fn line_crossing(p1: Coord, p2: Coord, p3: Coord, p4: Coord) -> Option<LineCrossing> {
     let d1x = p2.x - p1.x;
     let d1y = p2.y - p1.y;
     let d2x = p4.x - p3.x;
     let d2y = p4.y - p3.y;
 
-    let denom = d1x * d2y - d1y * d2x;
+    let denominator = d1x * d2y - d1y * d2x;
     let scale = (d1x.abs() + d1y.abs()) * (d2x.abs() + d2y.abs());
-    if denom.abs() <= 1e-12 * scale {
-        return collinear_overlap(p1, p2, p3, p4);
+    if denominator.abs() <= 1e-12 * scale {
+        return None;
     }
 
-    let t = ((p3.x - p1.x) * d2y - (p3.y - p1.y) * d2x) / denom;
-    let u = ((p3.x - p1.x) * d1y - (p3.y - p1.y) * d1x) / denom;
+    let along_first = ((p3.x - p1.x) * d2y - (p3.y - p1.y) * d2x) / denominator;
+    let along_second = ((p3.x - p1.x) * d1y - (p3.y - p1.y) * d1x) / denominator;
+    Some(LineCrossing {
+        point: point_along(p1, p2, along_first),
+        along_first,
+        along_second,
+    })
+}
 
-    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
-        Some(Coord::new(p1.x + t * d1x, p1.y + t * d1y))
-    } else {
-        None
+pub(crate) fn point_along(start: Coord, end: Coord, along: f64) -> Coord {
+    match along {
+        0.0 => start,
+        // f64 rounding can make start.x + (end.x - start.x) differ from end.x
+        1.0 => end,
+        along => Coord::new(
+            start.x + along * (end.x - start.x),
+            start.y + along * (end.y - start.y),
+        ),
     }
+}
+
+pub(crate) fn rounding_distance<'a>(coords: impl IntoIterator<Item = &'a Coord>) -> f64 {
+    let largest_coordinate = coords
+        .into_iter()
+        .fold(0.0_f64, |largest, c| largest.max(c.x.abs()).max(c.y.abs()));
+    1e-12 * largest_coordinate
 }
 
 fn collinear_overlap(p1: Coord, p2: Coord, p3: Coord, p4: Coord) -> Option<Coord> {
@@ -108,7 +145,7 @@ pub fn simplify(coords: &[Coord], epsilon: f64) -> Vec<Coord> {
     let last = coords[coords.len() - 1];
 
     for (i, coord) in coords.iter().enumerate().skip(1).take(coords.len() - 2) {
-        let d = point_to_segment_distance(coord, &first, &last);
+        let d = closest_point_on_segment(*coord, first, last).distance;
         if d > max_dist {
             max_dist = d;
             max_idx = i;
@@ -127,19 +164,33 @@ pub fn simplify(coords: &[Coord], epsilon: f64) -> Vec<Coord> {
     }
 }
 
-fn point_to_segment_distance(point: &Coord, start: &Coord, end: &Coord) -> f64 {
+pub(crate) struct ClosestPoint {
+    pub(crate) point: Coord,
+    pub(crate) along: f64,
+    pub(crate) distance: f64,
+}
+
+pub(crate) fn closest_point_on_segment(point: Coord, start: Coord, end: Coord) -> ClosestPoint {
     let dx = end.x - start.x;
     let dy = end.y - start.y;
     let len_sq = dx * dx + dy * dy;
 
     if len_sq == 0.0 {
-        return point.distance_to(start);
+        return ClosestPoint {
+            point: start,
+            along: 0.0,
+            distance: point.distance_to(&start),
+        };
     }
 
     let offset_x = point.x - start.x;
     let offset_y = point.y - start.y;
-    let fraction = ((offset_x * dx + offset_y * dy) / len_sq).clamp(0.0, 1.0);
-    (offset_x - fraction * dx).hypot(offset_y - fraction * dy)
+    let along = ((offset_x * dx + offset_y * dy) / len_sq).clamp(0.0, 1.0);
+    ClosestPoint {
+        point: point_along(start, end, along),
+        along,
+        distance: (offset_x - along * dx).hypot(offset_y - along * dy),
+    }
 }
 
 #[cfg(test)]

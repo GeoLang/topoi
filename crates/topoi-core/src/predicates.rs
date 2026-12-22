@@ -75,11 +75,11 @@ fn vertex_in_polygon(poly: &Polygon, other: &Polygon) -> bool {
     false
 }
 
-fn polygon_rings(polygon: &Polygon) -> impl Iterator<Item = &Ring> {
+pub(crate) fn polygon_rings(polygon: &Polygon) -> impl Iterator<Item = &Ring> {
     std::iter::once(polygon.exterior()).chain(polygon.interiors())
 }
 
-fn open_coords(ring: &Ring) -> &[Coord] {
+pub(crate) fn open_coords(ring: &Ring) -> &[Coord] {
     let coords = ring.coords();
     match coords {
         [first, .., last] if first == last => &coords[..coords.len() - 1],

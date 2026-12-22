@@ -1,3 +1,4 @@
+use crate::algorithms::point_along;
 use crate::geojson::FeatureGeometry;
 use crate::geometry::{
     Coord, LineString, MultiLineString, MultiPoint, MultiPolygon, Point, Polygon,
@@ -285,10 +286,10 @@ fn clip_line(coords: &[Coord], boundary: &MultiPolygon) -> Vec<Vec<Coord>> {
             if t1 <= t0 {
                 continue;
             }
-            if !inside(boundary, &at(a, b, (t0 + t1) / 2.0)) {
+            if !inside(boundary, &point_along(a, b, (t0 + t1) / 2.0)) {
                 continue;
             }
-            let (p0, p1) = (at(a, b, t0), at(a, b, t1));
+            let (p0, p1) = (point_along(a, b, t0), point_along(a, b, t1));
             match parts.last_mut() {
                 Some(part) if part.last() == Some(&p0) => part.push(p1),
                 _ => parts.push(vec![p0, p1]),
@@ -296,16 +297,6 @@ fn clip_line(coords: &[Coord], boundary: &MultiPolygon) -> Vec<Vec<Coord>> {
         }
     }
     parts
-}
-
-/// The ends stay bit-exact, so a segment the boundary does not touch keeps
-/// its source vertices.
-fn at(a: Coord, b: Coord, t: f64) -> Coord {
-    match t {
-        0.0 => a,
-        1.0 => b,
-        t => Coord::new(a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)),
-    }
 }
 
 /// Parameters along `a`-`b` where it meets a boundary ring edge.

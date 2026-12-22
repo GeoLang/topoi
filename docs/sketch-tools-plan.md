@@ -121,16 +121,21 @@ input:
 
 - Inputs: the line to edit, a `LineString`, `end`, `LineEnd::Start` or
   `LineEnd::End`, and the target, a `FeatureGeometry` with linework: a line,
-  a multiline, polygon rings or a collection of these.
+  a multiline, polygon rings or a collection of these. `touch_tolerance`, in
+  planar units, decides whether the chosen end already lies on the target. A
+  value below 1e-12 of the largest coordinate counts as that distance.
 - Extend: a ray starts at the chosen end vertex, along the end segment.
-  The hit nearest the end vertex, strictly beyond it, replaces that vertex.
+  The nearest hit more than `touch_tolerance` beyond the end vertex replaces
+  that vertex.
   The end segment gets longer and the vertex count is unchanged.
 - Trim: the crossing of the line and the target nearest the chosen end,
   measured along the line, is the cut point. The part between the end and
-  the cut point is removed. A crossing at the end vertex itself is skipped,
+  the cut point is removed. A crossing within `touch_tolerance` of the end
+  vertex, measured along the line, is skipped,
   so a line that already ends on the target is cut at the next crossing.
 - Errors: a line with fewer than two vertices, a zero-length end segment,
-  a target with no segments, no hit for extend, and no crossing for trim.
+  a target with no segments, a negative `touch_tolerance`, no hit for extend,
+  no crossing for trim, and a trim whose only crossing is at the other end.
 
 There is no maximum extend length and no extending to other extensions.
 
@@ -230,8 +235,8 @@ pub fn orthogonalize_polygon(polygon: &Polygon, angle_threshold_degrees: f64) ->
 
 // src/extend_trim.rs
 pub enum LineEnd { Start, End }
-pub fn extend_line(line: &LineString, end: LineEnd, target: &FeatureGeometry) -> Result<LineString, Error>;
-pub fn trim_line(line: &LineString, end: LineEnd, target: &FeatureGeometry) -> Result<LineString, Error>;
+pub fn extend_line(line: &LineString, end: LineEnd, target: &FeatureGeometry, touch_tolerance: f64) -> Result<LineString, Error>;
+pub fn trim_line(line: &LineString, end: LineEnd, target: &FeatureGeometry, touch_tolerance: f64) -> Result<LineString, Error>;
 
 // src/snap.rs
 #[derive(Deserialize)]
@@ -267,9 +272,9 @@ pub fn wasm_reshape_feature(target_json: &str, sketch_json: &str, touch_toleranc
 #[wasm_bindgen(js_name = "orthogonalizeFeature")]
 pub fn wasm_orthogonalize_feature(fc_json: &str, angle_threshold_degrees: f64) -> Result<String, JsError>;
 #[wasm_bindgen(js_name = "extendLine")]
-pub fn wasm_extend_line(line_json: &str, end: &str, target_json: &str) -> Result<String, JsError>;
+pub fn wasm_extend_line(line_json: &str, end: &str, target_json: &str, touch_tolerance: f64) -> Result<String, JsError>;
 #[wasm_bindgen(js_name = "trimLine")]
-pub fn wasm_trim_line(line_json: &str, end: &str, target_json: &str) -> Result<String, JsError>;
+pub fn wasm_trim_line(line_json: &str, end: &str, target_json: &str, touch_tolerance: f64) -> Result<String, JsError>;
 
 #[wasm_bindgen(js_name = "SnapIndex")]
 pub struct WasmSnapIndex(SnapIndex);
@@ -421,15 +426,15 @@ Snapping in the draw tool:
 
 ## Parts
 
-- [ ] `line_crossing`, `closest_point_on_segment`, `segments_of`, and
+- [x] `line_crossing`, `closest_point_on_segment`, `segments_of`, and
       `open_coords` shared with `validity.rs`.
-- [ ] `reshape_line` and `reshape_polygon`.
-- [ ] `orthogonalize_line` and `orthogonalize_polygon`.
-- [ ] `LineEnd`, `extend_line` and `trim_line`.
-- [ ] `SnapIndex`, `SnapKinds`, `SnapKind`, `SnapTarget` and
+- [x] `reshape_line` and `reshape_polygon`.
+- [x] `orthogonalize_line` and `orthogonalize_polygon`.
+- [x] `LineEnd`, `extend_line` and `trim_line`.
+- [x] `SnapIndex`, `SnapKinds`, `SnapKind`, `SnapTarget` and
       `SnappedPoint`, with extra lines.
-- [ ] The five bindings in `topoi-wasm`, `single_feature` and `line_end`.
-- [ ] The README feature list and CHANGELOG entry in topoi.
+- [x] The five bindings in `topoi-wasm`, `single_feature` and `line_end`.
+- [x] The README feature list and CHANGELOG entry in topoi.
 - [ ] The rebuilt wasm in `viewtopia/src/toolbox/wasm/`, `loadTopoi` and
       the four wrappers.
 - [ ] `replaceFeature`, `editUndo` and `undoEdit` in the draw store.
@@ -449,51 +454,53 @@ Snapping in the draw tool:
 
 topoi-core, in each module's tests, with exact coordinates unless noted:
 
-- [ ] `reshape_line` on (0,0)-(10,0) with the sketch (2,-1), (2,3), (6,3),
+- [x] `reshape_line` on (0,0)-(10,0) with the sketch (2,-1), (2,3), (6,3),
       (6,-1) gives (0,0), (2,0), (2,3), (6,3), (6,0), (10,0). The reversed
       sketch gives the same line. The sketch (2,-1), (2,3) crosses once and
       returns an error.
-- [ ] `reshape_line` with a sketch that starts 0.005 from the line, with
+- [x] `reshape_line` with a sketch that starts 0.005 from the line, with
       `touch_tolerance` 0.01, counts that end as a touch.
-- [ ] `reshape_polygon` on the square (0,0), (10,0), (10,10), (0,10): the
+- [x] `reshape_polygon` on the square (0,0), (10,0), (10,10), (0,10): the
       sketch (3,1), (3,-4), (7,-4), (7,1) gives area 116 and the ring
       (0,0), (3,0), (3,-4), (7,-4), (7,0), (10,0), (10,10), (0,10). The
       sketch (3,-1), (3,4), (7,4), (7,-1) gives area 84. The sketch
       (-1,8), (2,8), (2,11) cuts the corner to area 96. The winding of the
       input ring is kept in each.
-- [ ] `reshape_polygon` errors: the sketch (3,-1), (3,11), (7,11), (7,-1),
+- [x] `reshape_polygon` errors: the sketch (3,-1), (3,11), (7,11), (7,-1),
       whose part between the first and last crossing crosses the top edge,
       a sketch crossing the shell and a hole, and a sketch crossing once.
-- [ ] `reshape_polygon` on the square with a hole at (1,1)-(2,2) and the
+- [x] `reshape_polygon` on the square with a hole at (1,1)-(2,2) and the
       sketch (-1,3), (3,3), (3,-1) drops the hole.
-- [ ] `orthogonalize_polygon` on an axis-aligned rectangle returns it
+- [x] `orthogonalize_polygon` on an axis-aligned rectangle returns it
       within 1e-12. On (0,0), (10,0.3), (10.2,10), (0.1,9.8) every corner
       is within 1e-9 of 90 degrees and no vertex moves more than 0.5.
-- [ ] `orthogonalize_polygon` on (0,0), (5,0.2), (10,0), (10,10), (0,10)
+- [x] `orthogonalize_polygon` on (0,0), (5,0.2), (10,0), (10,10), (0,10)
       keeps five vertices, with (5, y) on the line through its neighbours
       within 1e-9.
-- [ ] `orthogonalize_polygon` on the triangle (0,0), (10,0), (5,8) returns
+- [x] `orthogonalize_polygon` on the triangle (0,0), (10,0), (5,8) returns
       an error naming a vertex and its angle. A threshold of 0 or 50
       returns an error.
-- [ ] `orthogonalize_line` on (0,0), (10,0.3), (10.2,10) returns both ends
+- [x] `orthogonalize_line` on (0,0), (10,0.3), (10.2,10) returns both ends
       bit for bit and a middle corner within 1e-9 of 90 degrees. On
       (0,0), (5,0.2), (10,0), one run holding both ends, it returns
       (0,0), (5,0), (10,0) within 1e-12.
-- [ ] `orthogonalize_polygon` on the square (0,0), (10,0), (10,10), (0,10)
+- [x] `orthogonalize_polygon` on the square (0,0), (10,0), (10,10), (0,10)
       with a hole turned 5 degrees about (5,5) returns hole edges parallel
       or perpendicular to the outer edges within 1e-9. A hole turned 30
       degrees returns an error.
-- [ ] `extend_line` on (0,0)-(5,0) with the target (10,-5)-(10,5) and
+- [x] `extend_line` on (0,0)-(5,0) with the target (10,-5)-(10,5) and
       `LineEnd::End` gives (0,0), (10,0). With `LineEnd::Start` it returns
       an error. With a target crossing at x = 8 and x = 12 it stops at
       (8,0). With the polygon (8,-1), (12,-1), (12,1), (8,1) as target it
       stops at (8,0).
-- [ ] `trim_line` on (0,0)-(10,0) with the target (7,-5)-(7,5) gives
+- [x] `trim_line` on (0,0)-(10,0) with the target (7,-5)-(7,5) gives
       (0,0), (7,0) for `End` and (7,0), (10,0) for `Start`. Targets at
       x = 3 and x = 7 cut `End` at 7. A target away from the line returns
       an error. A line ending on the target at (10,0) is cut at the next
       crossing.
-- [ ] `SnapIndex` over line A (0,0)-(10,0), line B (5,-5)-(5,5) and the
+- [x] `extend_line` and `trim_line` with an end 0.005 past and 0.005 short of
+      the target and `touch_tolerance` 0.01 go to the next crossing.
+- [x] `SnapIndex` over line A (0,0)-(10,0), line B (5,-5)-(5,5) and the
       square (20,0), (24,0), (24,4), (20,4): the cursor (5.3,0.2) with
       tolerance 1 snaps to the intersection (5,0) of features 0 and 1,
       though edge A at (5.3,0) is closer. With intersection off it snaps
@@ -501,9 +508,9 @@ topoi-core, in each module's tests, with exact coordinates unless noted:
       to the endpoint (0,0), though edge A is closer. The cursor (5,3)
       with tolerance 0.5 snaps to the edge point (5,3) of feature 1. The
       cursor (30,30) returns none.
-- [ ] `SnapIndex` with a line endpoint at 0.8 and a square vertex at 0.3
+- [x] `SnapIndex` with a line endpoint at 0.8 and a square vertex at 0.3
       from the cursor snaps to the endpoint.
-- [ ] `SnapIndex` over line A with the extra line (2,3), (8,3): the cursor
+- [x] `SnapIndex` over line A with the extra line (2,3), (8,3): the cursor
       (2.2,2.9) with tolerance 1 snaps to the vertex (2,3) of extra line 0.
       The cursor (4,0.4) with the extra line (4,-2), (4,2) snaps to the
       intersection (4,0) of feature 0 and extra line 0.
@@ -511,13 +518,13 @@ topoi-core, in each module's tests, with exact coordinates unless noted:
 topoi-wasm, native tests in `lib.rs` on the happy path, since `JsError`
 needs the wasm target:
 
-- [ ] `wasm_reshape_feature`, `wasm_orthogonalize_feature`,
+- [x] `wasm_reshape_feature`, `wasm_orthogonalize_feature`,
       `wasm_extend_line` and `wasm_trim_line` on one-feature collections
       return the edited geometry with the input properties.
-- [ ] `WasmSnapIndex::new` and `snap` return the intersection JSON for the
+- [x] `WasmSnapIndex::new` and `snap` return the intersection JSON for the
       cursor (5.3,0.2) above with `extra_lines_json` `[]`, and the extra
       line vertex JSON for the cursor (2.2,2.9) above.
-- [ ] `line_end` parses "start" and "end", and its error for "middle"
+- [x] `line_end` parses "start" and "end", and its error for "middle"
       names both.
 
 ViewTopia, vitest under `vitest.config.js`:

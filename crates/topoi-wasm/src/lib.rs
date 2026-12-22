@@ -5,13 +5,17 @@
 //! and spatial predicates to JavaScript/TypeScript clients.
 
 use serde::{Deserialize, Serialize};
-use topoi_core::geojson::{read_geojson, write_geojson};
+use topoi_core::geojson::{
+    Feature, FeatureCollection, FeatureGeometry, read_geojson, write_geojson,
+};
 use topoi_core::parcel::split_polygon;
 use topoi_core::{
-    BooleanOp, Coord, Envelope, GridKind, JoinPredicate, MultiPolygon, OverlayKind, Polygon, Ring,
-    boolean_op, buffer_polygon, contains, convex_hull, delaunay, fc_buffer, fc_centroid,
-    fc_clip_rect, fc_convex_hull, fc_dissolve, fc_grid, fc_make_valid, fc_overlay, fc_simplify,
-    fc_spatial_join, fc_validate, fc_voronoi, intersects, simplify,
+    BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineString, MultiPolygon,
+    OverlayKind, Polygon, Ring, SnapIndex, SnapKinds, boolean_op, buffer_polygon, contains,
+    convex_hull, delaunay, extend_line, fc_buffer, fc_centroid, fc_clip_rect, fc_convex_hull,
+    fc_dissolve, fc_grid, fc_make_valid, fc_overlay, fc_simplify, fc_spatial_join, fc_validate,
+    fc_voronoi, intersects, orthogonalize_line, orthogonalize_polygon, reshape_line,
+    reshape_polygon, simplify, trim_line,
 };
 use wasm_bindgen::prelude::*;
 
@@ -339,6 +343,14 @@ fn grid_kind(name: &str) -> Result<GridKind, String> {
     }
 }
 
+fn line_end(name: &str) -> Result<LineEnd, String> {
+    match name {
+        "start" => Ok(LineEnd::Start),
+        "end" => Ok(LineEnd::End),
+        other => Err(format!("unknown line end {other:?}, expected start or end")),
+    }
+}
+
 /// Buffer every feature of a GeoJSON FeatureCollection, keeping properties.
 #[wasm_bindgen(js_name = "fcBuffer")]
 pub fn wasm_fc_buffer(fc_json: &str, distance: f64, segments: usize) -> Result<String, JsError> {
@@ -461,6 +473,168 @@ pub fn wasm_fc_validate(fc_json: &str) -> Result<String, JsError> {
 pub fn wasm_fc_make_valid(fc_json: &str) -> Result<String, JsError> {
     let fc = read_geojson(fc_json).map_err(js)?;
     Ok(write_geojson(&fc_make_valid(&fc).map_err(js)?))
+}
+
+// --- sketch tools, one feature per collection ---
+
+fn single_feature(fc_json: &str) -> Result<Feature, String> {
+    let features = read_geojson(fc_json).map_err(|e| e.to_string())?.features;
+    let [feature] = <[Feature; 1]>::try_from(features)
+        .map_err(|features| format!("expected one feature, got {}", features.len()))?;
+    Ok(feature)
+}
+
+fn geometry_of(feature: &Feature) -> Result<&FeatureGeometry, String> {
+    feature
+        .geometry
+        .as_ref()
+        .ok_or_else(|| "the feature has no geometry".into())
+}
+
+fn line_of(feature: &Feature) -> Result<&LineString, String> {
+    match geometry_of(feature)? {
+        FeatureGeometry::LineString(line) => Ok(line),
+        _ => Err("expected a LineString feature".into()),
+    }
+}
+
+fn write_with_geometry(feature: Feature, geometry: FeatureGeometry) -> String {
+    write_geojson(&FeatureCollection {
+        features: vec![Feature {
+            geometry: Some(geometry),
+            ..feature
+        }],
+    })
+}
+
+#[wasm_bindgen(js_name = "reshapeFeature")]
+pub fn wasm_reshape_feature(
+    target_json: &str,
+    sketch_json: &str,
+    touch_tolerance: f64,
+) -> Result<String, JsError> {
+    let target = single_feature(target_json).map_err(js)?;
+    let sketch_feature = single_feature(sketch_json).map_err(js)?;
+    let sketch = line_of(&sketch_feature).map_err(js)?;
+    let reshaped = match geometry_of(&target).map_err(js)? {
+        FeatureGeometry::LineString(line) => {
+            FeatureGeometry::LineString(reshape_line(line, sketch, touch_tolerance).map_err(js)?)
+        }
+        FeatureGeometry::Polygon(polygon) => {
+            FeatureGeometry::Polygon(reshape_polygon(polygon, sketch, touch_tolerance).map_err(js)?)
+        }
+        _ => return Err(js("reshape needs a LineString or a Polygon feature")),
+    };
+    Ok(write_with_geometry(target, reshaped))
+}
+
+#[wasm_bindgen(js_name = "orthogonalizeFeature")]
+pub fn wasm_orthogonalize_feature(
+    fc_json: &str,
+    angle_threshold_degrees: f64,
+) -> Result<String, JsError> {
+    let feature = single_feature(fc_json).map_err(js)?;
+    let squared = match geometry_of(&feature).map_err(js)? {
+        FeatureGeometry::LineString(line) => FeatureGeometry::LineString(
+            orthogonalize_line(line, angle_threshold_degrees).map_err(js)?,
+        ),
+        FeatureGeometry::Polygon(polygon) => FeatureGeometry::Polygon(
+            orthogonalize_polygon(polygon, angle_threshold_degrees).map_err(js)?,
+        ),
+        _ => return Err(js("orthogonalize needs a LineString or a Polygon feature")),
+    };
+    Ok(write_with_geometry(feature, squared))
+}
+
+#[wasm_bindgen(js_name = "extendLine")]
+pub fn wasm_extend_line(
+    line_json: &str,
+    end: &str,
+    target_json: &str,
+    touch_tolerance: f64,
+) -> Result<String, JsError> {
+    let feature = single_feature(line_json).map_err(js)?;
+    let target = single_feature(target_json).map_err(js)?;
+    let extended = extend_line(
+        line_of(&feature).map_err(js)?,
+        line_end(end).map_err(js)?,
+        geometry_of(&target).map_err(js)?,
+        touch_tolerance,
+    )
+    .map_err(js)?;
+    Ok(write_with_geometry(
+        feature,
+        FeatureGeometry::LineString(extended),
+    ))
+}
+
+#[wasm_bindgen(js_name = "trimLine")]
+pub fn wasm_trim_line(
+    line_json: &str,
+    end: &str,
+    target_json: &str,
+    touch_tolerance: f64,
+) -> Result<String, JsError> {
+    let feature = single_feature(line_json).map_err(js)?;
+    let target = single_feature(target_json).map_err(js)?;
+    let trimmed = trim_line(
+        line_of(&feature).map_err(js)?,
+        line_end(end).map_err(js)?,
+        geometry_of(&target).map_err(js)?,
+        touch_tolerance,
+    )
+    .map_err(js)?;
+    Ok(write_with_geometry(
+        feature,
+        FeatureGeometry::LineString(trimmed),
+    ))
+}
+
+#[wasm_bindgen(js_name = "SnapIndex")]
+pub struct WasmSnapIndex(SnapIndex);
+
+#[wasm_bindgen(js_class = "SnapIndex")]
+impl WasmSnapIndex {
+    #[wasm_bindgen(constructor)]
+    pub fn new(fc_json: &str, kinds_json: &str) -> Result<WasmSnapIndex, JsError> {
+        let kinds: SnapKinds = serde_json::from_str(kinds_json).map_err(js)?;
+        let geometries: Vec<FeatureGeometry> = read_geojson(fc_json)
+            .map_err(js)?
+            .features
+            .into_iter()
+            .map(|feature| {
+                feature
+                    .geometry
+                    .unwrap_or(FeatureGeometry::GeometryCollection(Vec::new()))
+            })
+            .collect();
+        Ok(WasmSnapIndex(SnapIndex::new(&geometries, kinds)))
+    }
+
+    pub fn snap(
+        &self,
+        x: f64,
+        y: f64,
+        tolerance: f64,
+        extra_lines_json: &str,
+    ) -> Result<Option<String>, JsError> {
+        let extra_lines: Vec<Vec<[f64; 2]>> = serde_json::from_str(extra_lines_json).map_err(js)?;
+        let extra_lines: Vec<LineString> = extra_lines
+            .into_iter()
+            .map(|line| LineString::new(line.into_iter().map(|[x, y]| Coord { x, y }).collect()))
+            .collect();
+        let snapped = self.0.snap(Coord { x, y }, tolerance, &extra_lines);
+        Ok(snapped.map(|snapped| {
+            serde_json::json!({
+                "x": snapped.point.x,
+                "y": snapped.point.y,
+                "kind": snapped.kind,
+                "target": snapped.target,
+                "other_target": snapped.other_target,
+            })
+            .to_string()
+        }))
+    }
 }
 
 // Native tests (not wasm_bindgen_test, since those require wasm32 target)
@@ -587,6 +761,153 @@ mod tests {
             grid_kind("triangle").unwrap_err().contains("square"),
             "{err}"
         );
+    }
+
+    fn feature_json(geometry_type: &str, coordinates: &str) -> String {
+        format!(
+            r#"{{"type":"FeatureCollection","features":[{{"type":"Feature","id":7,
+                "properties":{{"zone":"a"}},
+                "geometry":{{"type":"{geometry_type}","coordinates":{coordinates}}}}}]}}"#
+        )
+    }
+
+    fn assert_edited(output: &str, expected: &[[f64; 2]]) {
+        let output: serde_json::Value = serde_json::from_str(output).unwrap();
+        let feature = &output["features"][0];
+        assert_eq!(feature["id"], 7);
+        assert_eq!(feature["properties"]["zone"], "a");
+        let coordinates = &feature["geometry"]["coordinates"];
+        let coordinates = match feature["geometry"]["type"].as_str() {
+            Some("Polygon") => &coordinates[0],
+            _ => coordinates,
+        };
+        let actual: Vec<[f64; 2]> = serde_json::from_value(coordinates.clone()).unwrap();
+        assert_eq!(actual.len(), expected.len(), "{actual:?}");
+        for (a, b) in actual.iter().zip(expected) {
+            let is_close = (a[0] - b[0]).abs() < 1e-12 && (a[1] - b[1]).abs() < 1e-12;
+            assert!(is_close, "{actual:?}");
+        }
+    }
+
+    #[test]
+    fn sketch_tools_edit_the_geometry_and_keep_the_feature() {
+        let square = feature_json("Polygon", "[[[0,0],[10,0],[10,10],[0,10],[0,0]]]");
+        let line = feature_json("LineString", "[[0,0],[10,0]]");
+
+        let corner_cut = feature_json("LineString", "[[-1,8],[2,8],[2,11]]");
+        assert_edited(
+            &wasm_reshape_feature(&square, &corner_cut, 0.0).unwrap(),
+            &[
+                [0.0, 0.0],
+                [10.0, 0.0],
+                [10.0, 10.0],
+                [2.0, 10.0],
+                [2.0, 8.0],
+                [0.0, 8.0],
+                [0.0, 0.0],
+            ],
+        );
+        let bump = feature_json("LineString", "[[2,0.005],[2,3],[6,3],[6,-1]]");
+        assert_edited(
+            &wasm_reshape_feature(&line, &bump, 0.01).unwrap(),
+            &[
+                [0.0, 0.0],
+                [2.0, 0.0],
+                [2.0, 3.0],
+                [6.0, 3.0],
+                [6.0, 0.0],
+                [10.0, 0.0],
+            ],
+        );
+
+        let bent = feature_json("LineString", "[[0,0],[5,0.2],[10,0]]");
+        assert_edited(
+            &wasm_orthogonalize_feature(&bent, 15.0).unwrap(),
+            &[[0.0, 0.0], [5.0, 0.0], [10.0, 0.0]],
+        );
+        let bent = feature_json("Polygon", "[[[0,0],[5,0.3],[10,0],[10,9],[0,9],[0,0]]]");
+        assert_edited(
+            &wasm_orthogonalize_feature(&bent, 15.0).unwrap(),
+            &[
+                [0.0, 0.1],
+                [5.0, 0.1],
+                [10.0, 0.1],
+                [10.0, 9.0],
+                [0.0, 9.0],
+                [0.0, 0.1],
+            ],
+        );
+
+        let at_twelve = feature_json("LineString", "[[12,-5],[12,5]]");
+        assert_edited(
+            &wasm_extend_line(&line, "end", &at_twelve, 0.01).unwrap(),
+            &[[0.0, 0.0], [12.0, 0.0]],
+        );
+        let at_seven = feature_json("LineString", "[[7,-5],[7,5]]");
+        let near_and_far = feature_json(
+            "MultiLineString",
+            "[[[10.005,-5],[10.005,5]],[[12,-5],[12,5]]]",
+        );
+        assert_edited(
+            &wasm_extend_line(&line, "end", &near_and_far, 0.01).unwrap(),
+            &[[0.0, 0.0], [12.0, 0.0]],
+        );
+        let near_and_middle =
+            feature_json("MultiLineString", "[[[9.995,-5],[9.995,5]],[[4,-5],[4,5]]]");
+        assert_edited(
+            &wasm_trim_line(&line, "end", &near_and_middle, 0.01).unwrap(),
+            &[[0.0, 0.0], [4.0, 0.0]],
+        );
+        assert_edited(
+            &wasm_trim_line(&line, "start", &at_seven, 0.01).unwrap(),
+            &[[7.0, 0.0], [10.0, 0.0]],
+        );
+    }
+
+    #[test]
+    fn snap_index_returns_the_hit_as_json() {
+        // the feature without geometry still counts in the feature indexes
+        let candidates = r#"{"type":"FeatureCollection","features":[
+            {"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[10,0]]}},
+            {"type":"Feature","properties":{},"geometry":null},
+            {"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[5,-5],[5,5]]}}]}"#;
+        let kinds = r#"{"endpoint":true,"vertex":true,"intersection":true,"edge":true}"#;
+        let index = WasmSnapIndex::new(candidates, kinds).unwrap();
+        let snap = |x: f64, y: f64, extra_lines: &str| {
+            index
+                .snap(x, y, 1.0, extra_lines)
+                .unwrap()
+                .map(|hit| serde_json::from_str::<serde_json::Value>(&hit).unwrap())
+        };
+        assert_eq!(
+            snap(5.3, 0.2, "[]"),
+            Some(serde_json::json!({
+                "x": 5.0, "y": 0.0, "kind": "intersection",
+                "target": {"feature": 0}, "other_target": {"feature": 2},
+            }))
+        );
+        assert_eq!(
+            snap(2.2, 2.9, "[[[2,3],[8,3]]]"),
+            Some(serde_json::json!({
+                "x": 2.0, "y": 3.0, "kind": "vertex",
+                "target": {"extra_line": 0}, "other_target": null,
+            }))
+        );
+        assert_eq!(snap(30.0, 30.0, "[]"), None);
+    }
+
+    #[test]
+    fn line_end_parses_start_and_end() {
+        assert_eq!(line_end("start").unwrap(), LineEnd::Start);
+        assert_eq!(line_end("end").unwrap(), LineEnd::End);
+        let error = line_end("middle").unwrap_err();
+        assert!(error.ends_with("expected start or end"), "{error}");
+    }
+
+    #[test]
+    fn single_feature_rejects_other_counts() {
+        let none = r#"{"type":"FeatureCollection","features":[]}"#;
+        assert!(single_feature(none).unwrap_err().contains("got 0"));
     }
 
     #[test]

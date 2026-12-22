@@ -21,7 +21,7 @@ use crate::geometry::{
 };
 use crate::grid::{hex_grid, square_grid};
 use crate::overlay::{difference, intersection, union};
-use crate::predicates::contains;
+use crate::predicates::{contains, open_coords, polygon_rings};
 use crate::rtree::RTree;
 use crate::validity::{ValidityIssue, make_valid, validate};
 use crate::voronoi::voronoi_polygons;
@@ -727,6 +727,41 @@ fn collect_polygon_coords(polygon: &Polygon, out: &mut Vec<Coord>) {
     for hole in polygon.interiors() {
         out.extend_from_slice(hole.coords());
     }
+}
+
+pub(crate) fn segments_of(geometry: &FeatureGeometry) -> Vec<[Coord; 2]> {
+    match geometry {
+        FeatureGeometry::Point(_) | FeatureGeometry::MultiPoint(_) => Vec::new(),
+        FeatureGeometry::LineString(line) => line_segments(line.coords()),
+        FeatureGeometry::MultiLineString(lines) => lines
+            .linestrings()
+            .iter()
+            .flat_map(|line| line_segments(line.coords()))
+            .collect(),
+        FeatureGeometry::Polygon(polygon) => {
+            polygon_rings(polygon).flat_map(ring_segments).collect()
+        }
+        FeatureGeometry::MultiPolygon(polygons) => polygons
+            .polygons()
+            .iter()
+            .flat_map(polygon_rings)
+            .flat_map(ring_segments)
+            .collect(),
+        FeatureGeometry::GeometryCollection(members) => {
+            members.iter().flat_map(segments_of).collect()
+        }
+    }
+}
+
+pub(crate) fn line_segments(coords: &[Coord]) -> Vec<[Coord; 2]> {
+    coords.windows(2).map(|pair| [pair[0], pair[1]]).collect()
+}
+
+pub(crate) fn ring_segments(ring: &Ring) -> Vec<[Coord; 2]> {
+    let coords = open_coords(ring);
+    (0..coords.len())
+        .map(|i| [coords[i], coords[(i + 1) % coords.len()]])
+        .collect()
 }
 
 fn kind_of(geometry: &FeatureGeometry) -> &'static str {

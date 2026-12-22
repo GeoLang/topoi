@@ -5,7 +5,7 @@ use crate::algorithms::segment_intersection;
 use crate::geojson::FeatureGeometry;
 use crate::geometry::{Coord, LineString, MultiLineString, Polygon, Ring};
 use crate::overlay::union;
-use crate::predicates::contains;
+use crate::predicates::{contains, open_coords};
 use serde::{Deserialize, Serialize};
 
 /// What kind of thing is wrong with a geometry.
@@ -121,7 +121,7 @@ fn check_polygon(polygon: &Polygon, issues: &mut Vec<ValidityIssue>) {
 }
 
 fn check_ring(ring: &Ring, label: &str, issues: &mut Vec<ValidityIssue>) {
-    let coords = open(ring);
+    let coords = open_coords(ring);
     if coords.len() < 3 {
         issues.push(ValidityIssue::new(
             ValidityKind::TooFewPoints,
@@ -143,16 +143,6 @@ fn check_ring(ring: &Ring, label: &str, issues: &mut Vec<ValidityIssue>) {
             ValidityKind::SelfIntersection,
             format!("{label} crosses itself"),
         ));
-    }
-}
-
-/// A ring without its closing coordinate, so segment `i` is always
-/// `coords[i]` to `coords[i + 1 mod n]`.
-fn open(ring: &Ring) -> &[Coord] {
-    let coords = ring.coords();
-    match coords {
-        [first, .., last] if first == last => &coords[..coords.len() - 1],
-        _ => coords,
     }
 }
 

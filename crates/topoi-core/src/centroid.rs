@@ -130,7 +130,7 @@ impl Centroids {
 /// Signed area and centroid of a ring, or None when the ring encloses nothing.
 ///
 /// The ring is implicitly closed, so a repeated final coordinate is harmless.
-fn ring_centroid(coords: &[Coord]) -> Option<(f64, Coord)> {
+pub(crate) fn ring_centroid(coords: &[Coord]) -> Option<(f64, Coord)> {
     let n = coords.len();
     if n < 3 {
         return None;

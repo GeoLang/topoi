@@ -20,6 +20,10 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Boolean operations**: general polygon overlay (union, intersection, difference, xor) on concave polygons, polygons with holes and multipolygons, via [i_overlay](https://crates.io/crates/i_overlay)
 - **Clipping**: Sutherland-Hodgman fast path for convex clip windows, rectangle clipping, Liang-Barsky segment and polyline clipping, and `clip_to_boundary` for any geometry against a `MultiPolygon`
 - **Simplification**: Douglas-Peucker polyline/polygon simplification
+- **Reshape**: `reshape_line` and `reshape_polygon` replace the part of a line or ring between the first and last place a sketched line crosses it
+- **Orthogonalize**: `orthogonalize_line` and `orthogonalize_polygon` make near-square corners exactly square, within an angle threshold of up to 45 degrees
+- **Extend and trim**: `extend_line` moves a line end out to the nearest segment of a target geometry, `trim_line` cuts the end off at its nearest crossing
+- **Snapping**: `SnapIndex` finds the endpoint, vertex, intersection or edge within a tolerance of a point
 - **Segment intersection**: 2D segment intersection point, collinear overlaps included
 - **Validity**: `validate` reports too few points, repeated vertices, ring self-intersection and holes reaching outside their shell. `make_valid` runs polygons through a self-overlay, which splits a bowtie into a multipolygon and normalizes winding, and drops repeated vertices from lines
 - **Rasterization**: `rasterize` burns geometry-value pairs onto a `GridWindow`, polygons by scanline, lines by grid traversal, points by half-open cell membership, so tiled output matches whole-window output along pixel-aligned seams
@@ -28,7 +32,7 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Binary geometry**: read and write WKB and GeoPackage geometry blobs in Rust
 - **FeatureCollection operations**: `fc_buffer`, `fc_dissolve`, `fc_overlay` (intersection, difference, clip), `fc_spatial_join` (intersects, within, nearest), `fc_convex_hull`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`, `fc_voronoi`, `fc_grid`, `fc_validate` and `fc_make_valid`, all keeping feature properties
 - **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons
-- **WebAssembly SDK**: `topoi-wasm` crate exposing convex hull, buffer, clip, split, Delaunay, simplify, point-in-polygon, polygon intersection test, boolean overlay, and bounding box to JavaScript via `wasm-bindgen`, plus a GeoJSON-string binding for every FeatureCollection op (`fcBuffer`, `fcDissolve`, `fcOverlay` and the rest), taking and returning whole collections as strings
+- **WebAssembly SDK**: `topoi-wasm` crate exposing convex hull, buffer, clip, split, Delaunay, simplify, point-in-polygon, polygon intersection test, boolean overlay, and bounding box to JavaScript via `wasm-bindgen`, plus a GeoJSON-string binding for every FeatureCollection op (`fcBuffer`, `fcDissolve`, `fcOverlay` and the rest), taking and returning whole collections as strings, and `reshapeFeature`, `orthogonalizeFeature`, `extendLine`, `trimLine` and a `SnapIndex` class for sketch tools
 
 ## Usage
 
