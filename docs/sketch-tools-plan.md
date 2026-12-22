@@ -4,7 +4,7 @@ A checked box is built and tested, an unchecked one is not. The plan adds
 reshape, orthogonalize, extend and trim, and snapping to `topoi-core`, binds
 them in `topoi-wasm`, and wires them into ViewTopia's Advanced Sketching
 plugin (`viewtopia/src/plugins/sketching/index.tsx`), where the four tools
-are listed in `UNIMPLEMENTED` and shown disabled. The core functions take
+were shown disabled. The core functions take
 plain topoi geometry types in a planar frame, so Ptolemy and the TerraVista
 SDK can call them later with no ViewTopia code.
 
@@ -416,10 +416,9 @@ Snapping in the draw tool:
   queries at most once per animation frame, through
   `requestAnimationFrame`, and draws one marker at the snapped point. A
   query is an R-tree search over the tolerance box, and only the build
-  scales with the candidate count. Both hooks pass the click handlers to
-  `useToolClicksMapLibre` and `useToolClicksCesium` wrapped so `onClick`
-  receives the snapped coordinates, in a `useMemo`, because those effects
-  re-register on a new `clickHandlers` object.
+  scales with the candidate count. Both hooks pass a `locate` function to
+  `useToolClicksMapLibre` and `useToolClicksCesium`, which gives `onClick`
+  the snapped coordinates.
 - The vertex drag handlers in both hooks snap too. The drag preview in
   `onMouseMove` and the position passed to `moveVertex` on release are the
   snapped coordinates.
@@ -435,16 +434,16 @@ Snapping in the draw tool:
       `SnappedPoint`, with extra lines.
 - [x] The five bindings in `topoi-wasm`, `single_feature` and `line_end`.
 - [x] The README feature list and CHANGELOG entry in topoi.
-- [ ] The rebuilt wasm in `viewtopia/src/toolbox/wasm/`, `loadTopoi` and
+- [x] The rebuilt wasm in `viewtopia/src/toolbox/wasm/`, `loadTopoi` and
       the four wrappers.
-- [ ] `replaceFeature`, `editUndo` and `undoEdit` in the draw store.
-- [ ] Reshape, orthogonalize and extend/trim in the sketching panel,
+- [x] `replaceFeature`, `editUndo` and `undoEdit` in the draw store.
+- [x] Reshape, orthogonalize and extend/trim in the sketching panel,
       replacing the drawn feature, with the undo button.
-- [ ] Snap settings in the draw store, persisted under
+- [x] Snap settings in the draw store, persisted under
       `pluginSettingsKey('sketching')`, and the snap panel.
-- [ ] `drawSnap.ts`, `draggedVertexSnapLines`, and the MapLibre mouse move,
+- [x] `drawSnap.ts`, `draggedVertexSnapLines`, and the MapLibre mouse move,
       marker, snapped click and snapped vertex drag.
-- [ ] The same in Cesium.
+- [x] The same in Cesium.
 - [ ] `MAX_SNAP_CANDIDATE_VERTICES` set from the measurement in
       `sketching.spec.js`: the largest count, rounded down to 10,000, whose
       median of five index builds on the main thread stays under 50 ms on
@@ -529,24 +528,24 @@ needs the wasm target:
 
 ViewTopia, vitest under `vitest.config.js`:
 
-- [ ] `tests/unit/toolbox-topoi.test.ts`, which runs the vendored wasm
+- [x] `tests/unit/toolbox-topoi.test.ts`, which runs the vendored wasm
       through `initSync`: reshape, extend and trim on lon/lat inputs near
       45 degrees north match the planar results above scaled by the frame.
       Orthogonalize of a skewed quadrilateral at 60 degrees north has right
       corners within 1e-6 degrees when measured in `frameFor` meters, and
       not in degrees.
-- [ ] `tests/unit/draw-snap.test.ts`, also with `initSync`: `snapLngLat`
+- [x] `tests/unit/draw-snap.test.ts`, also with `initSync`: `snapLngLat`
       returns a polygon vertex exactly for a cursor 3 m away with a 5 m
       tolerance, prefers the intersection over a closer edge, returns null
       at 6 m with a 5 m tolerance, and snaps to a pending sketch vertex.
       `draggedVertexSnapLines` on the ring (0,0), (1,0), (1,1), (0,1), (0,0)
       at path `[0, 1]` returns the one line (1,1), (0,1), (0,0).
-- [ ] `tests/unit/draw-store.test.ts`: `replaceFeature` then `undoEdit`
+- [x] `tests/unit/draw-store.test.ts`: `replaceFeature` then `undoEdit`
       restores the old coordinates, two replacements undo in reverse
       order, and `removeFeature` drops the feature's undo entries. The
       initial `snapping` comes from `pluginSettingsKey('sketching')` in
       `localStorage`, and a missing entry gives the defaults.
-- [ ] `tests/unit/sketching-panel.test.tsx`, set up like
+- [x] `tests/unit/sketching-panel.test.tsx`, set up like
       `toolbox-panel.test.tsx` with the `topoi.ts` wrappers mocked: no tool
       shows "Not implemented", Apply passes the picked features to the
       wrapper and replaces the drawn feature with the result, Undo restores
@@ -555,15 +554,15 @@ ViewTopia, vitest under `vitest.config.js`:
 
 ViewTopia, Playwright under `playwright.panels.config.js`:
 
-- [ ] `tests/e2e/panels/sketching.spec.js`: draw a polygon and a line
+- [x] `tests/e2e/panels/sketching.spec.js`: draw a polygon and a line
       crossing it through clicks at `window.__viewtopiaMap.project`
       positions, reshape from the panel, and read the reshaped polygon
       back from the `draw-features` source. Enable snapping, start a line
       4 px from a polygon vertex, and read the vertex back from the same
       source. Draw a polygon whose last click is 4 px from its first
       vertex, and read that vertex back.
-- [ ] The same spec measures the index build: `page.evaluate` imports
-      `/src/hooks/drawSnap.ts` through the Vite dev server, builds the index
-      five times over a generated layer of `MAX_SNAP_CANDIDATE_VERTICES`
-      vertices in view, attaches the median with `testInfo.attach`, and
-      fails when the median is 50 ms or more.
+- [x] The same spec measures the index build: it drops a generated layer of
+      `MAX_SNAP_CANDIDATE_VERTICES` vertices on the map, pans five times,
+      reads the `snap-index-build` performance measures of `buildSnapIndex`,
+      attaches the median with `testInfo.attach`, and fails when the median
+      is 50 ms or more.
