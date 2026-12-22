@@ -3,6 +3,7 @@ use crate::centroid::ring_centroid;
 use crate::features::{line_segments, ring_segments};
 use crate::geometry::{Coord, LineString, Polygon, Ring, closed_ring};
 use crate::predicates::open_coords;
+use crate::validity::require_valid_polygon;
 
 pub fn orthogonalize_line(
     line: &LineString,
@@ -75,7 +76,7 @@ pub fn orthogonalize_polygon(
             Ok(square_up_ring(hole, &quarter_turns, heading, pivot))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Polygon::new(exterior, interiors))
+    require_valid_polygon(Polygon::new(exterior, interiors), "squared")
 }
 
 fn check_threshold(angle_threshold_degrees: f64) -> Result<(), Error> {
@@ -257,6 +258,8 @@ fn square_up(vertices: &[Coord], quarter_turns: &[i32], heading: f64, pivot: Coo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::geojson::FeatureGeometry;
+    use crate::validity::validate;
 
     fn coords(points: &[(f64, f64)]) -> Vec<Coord> {
         points.iter().map(|(x, y)| Coord::new(*x, *y)).collect()
@@ -416,5 +419,29 @@ mod tests {
             .unwrap_err()
             .to_string();
         assert!(error.contains("hole 0 is turned 30.0 degrees"), "{error}");
+    }
+
+    #[test]
+    fn a_hole_left_outside_the_squared_shell_is_an_error() {
+        let shell = [
+            (0.0, 0.0),
+            (5.0, -0.5),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+        ];
+        let hole = [(4.5, -0.35), (5.5, -0.35), (5.5, -0.25), (4.5, -0.25)];
+        let bulging = Polygon::new(
+            closed_ring(coords(&shell)),
+            vec![closed_ring(coords(&hole))],
+        );
+        assert!(validate(&FeatureGeometry::Polygon(bulging.clone())).is_empty());
+        let error = orthogonalize_polygon(&bulging, 15.0)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("squared polygon is not valid: hole 0 reaches outside"),
+            "{error}"
+        );
     }
 }

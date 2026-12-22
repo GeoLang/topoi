@@ -1,10 +1,9 @@
 use crate::Error;
 use crate::algorithms::{closest_point_on_segment, line_crossing, point_along, rounding_distance};
 use crate::features::{line_segments, ring_segments};
-use crate::geojson::FeatureGeometry;
 use crate::geometry::{Coord, LineString, Polygon, Ring, closed_ring, signed_ring_area};
 use crate::predicates::{contains, open_coords, polygon_rings};
-use crate::validity::validate;
+use crate::validity::require_valid_polygon;
 
 pub fn reshape_line(
     line: &LineString,
@@ -94,14 +93,7 @@ pub fn reshape_polygon(
     } else {
         polygon.exterior().clone()
     };
-    let result = Polygon::new(exterior, holes);
-    match validate(&FeatureGeometry::Polygon(result.clone())).first() {
-        Some(issue) => Err(Error::TopologyError(format!(
-            "the reshaped polygon is not valid: {}",
-            issue.message
-        ))),
-        None => Ok(result),
-    }
+    require_valid_polygon(Polygon::new(exterior, holes), "reshaped")
 }
 
 fn reshape_ring(ring: &Ring, sketch: &[Coord], crossings: &[Crossing]) -> Result<Ring, Error> {

@@ -9,7 +9,8 @@ All notable changes to this project will be documented in this file.
 - 2026-12-22: `reshape_line`, `reshape_polygon`, `orthogonalize_line`,
   `orthogonalize_polygon`, `extend_line`, `trim_line` and `SnapIndex`, with the
   wasm bindings `reshapeFeature`, `orthogonalizeFeature`, `extendLine`,
-  `trimLine` and the class `SnapIndex`.
+  `trimLine` and the class `SnapIndex`. Reshape and orthogonalize return an
+  error when the resulting polygon is not valid.
 - 2026-12-21: `Feature::id` is an `Option<FeatureId>`, a string or a JSON number,
   so a string, negative or fractional GeoJSON id is kept too. An id of another
   type fails the read, and `null` counts as no id.

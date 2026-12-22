@@ -194,7 +194,7 @@ Existing code reused:
   crossings that need only a point.
 - `RTree::new` and `RTree::search` for the snap index, one tree over vertex
   envelopes and one over segment envelopes.
-- `validity::validate` for the reshaped polygon.
+- the checks of `validity::validate` for the reshaped or orthogonalized polygon.
 - `signed_ring_area` and `Ring::is_ccw` to restore the winding of a
   reshaped or orthogonalized ring.
 - `predicates::open_coords`, made `pub(crate)`, for ring vertices without

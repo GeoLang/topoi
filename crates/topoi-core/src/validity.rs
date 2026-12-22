@@ -44,6 +44,18 @@ pub fn validate(geometry: &FeatureGeometry) -> Vec<ValidityIssue> {
     issues
 }
 
+pub(crate) fn require_valid_polygon(polygon: Polygon, description: &str) -> Result<Polygon, Error> {
+    let mut issues = Vec::new();
+    check_polygon(&polygon, &mut issues);
+    match issues.first() {
+        Some(issue) => Err(Error::TopologyError(format!(
+            "the {description} polygon is not valid: {}",
+            issue.message
+        ))),
+        None => Ok(polygon),
+    }
+}
+
 fn check(geometry: &FeatureGeometry, issues: &mut Vec<ValidityIssue>) {
     match geometry {
         FeatureGeometry::Point(_) => {}
