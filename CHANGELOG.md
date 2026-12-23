@@ -48,6 +48,10 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-23: `clip_segment_rect` and `clip_linestring_rect` return an uncut endpoint
+  unchanged, so a line crossing longitude 0 is no longer split. `clip_polygon` and
+  `clip_polygon_rect` no longer add a second, slightly different copy of a vertex on the
+  window edge.
 - 2026-12-17: `read_geojson` filled a polygon's hole when one of its coordinates did not
   parse, and turned any other geometry that did not parse into a feature with no
   geometry. Both are errors that name the feature index, and so is an unknown geometry

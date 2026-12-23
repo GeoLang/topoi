@@ -79,11 +79,18 @@ pub fn clip_polygon_rect(
     max_x: f64,
     max_y: f64,
 ) -> Vec<Coord> {
+    // f64 rounding can make a.y + (b.y - a.y) differ from b.y
     let crossing_x = |x: f64| {
-        move |a: &Coord, b: &Coord| Coord::new(x, a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x))
+        move |a: &Coord, b: &Coord| match b.x == x {
+            true => *b,
+            false => Coord::new(x, a.y + (x - a.x) * (b.y - a.y) / (b.x - a.x)),
+        }
     };
     let crossing_y = |y: f64| {
-        move |a: &Coord, b: &Coord| Coord::new(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), y)
+        move |a: &Coord, b: &Coord| match b.y == y {
+            true => *b,
+            false => Coord::new(a.x + (y - a.y) * (b.x - a.x) / (b.y - a.y), y),
+        }
     };
     let output = clip_half_plane(subject, |c| c.y >= min_y, crossing_y(min_y));
     let output = clip_half_plane(&output, |c| c.x <= max_x, crossing_x(max_x));
@@ -159,10 +166,7 @@ pub fn clip_segment_rect(
             }
         }
     }
-    Some((
-        Coord::new(a.x + t0 * dx, a.y + t0 * dy),
-        Coord::new(a.x + t1 * dx, a.y + t1 * dy),
-    ))
+    Some((point_along(a, b, t0), point_along(a, b, t1)))
 }
 
 /// Clip a polyline to a closed axis-aligned rectangle.
@@ -354,7 +358,7 @@ fn line_intersection(p1: &Coord, p2: &Coord, p3: &Coord, p4: &Coord) -> Option<C
 
     let t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / denom;
 
-    Some(Coord::new(x1 + t * (x2 - x1), y1 + t * (y2 - y1)))
+    Some(point_along(*p1, *p2, t))
 }
 
 /// Compute the union area of two polygon rings.
@@ -511,6 +515,42 @@ mod tests {
             ]
         );
         assert_eq!(parts[1], vec![Coord::new(1.5, 2.0), Coord::new(1.5, 1.0)]);
+    }
+
+    #[test]
+    fn test_clip_linestring_rect_keeps_an_uncut_line_whole() {
+        // for these longitudes a.x + (b.x - a.x) rounds to a value other than b.x
+        let coords = vec![
+            Coord::new(-0.13053469043977017, 48.81805527724194),
+            Coord::new(0.20109259418646983, 48.630616938907615),
+            Coord::new(0.5, 48.5),
+        ];
+        let parts = clip_linestring_rect(&coords, -1.0, 48.0, 1.0, 49.0);
+        assert_eq!(parts, vec![coords]);
+    }
+
+    #[test]
+    fn test_polygon_clips_return_a_vertex_on_the_window_edge_unchanged() {
+        let window =
+            [(0.0, 3.0), (0.0, -3.0), (3.0, -3.0), (3.0, 3.0)].map(|(x, y)| Coord::new(x, y));
+        // the edge into the window ends on its x = 0 side, and start.y + (end.y - start.y) is not end.y
+        for (start, end) in [
+            (Coord::new(-1.7, 1.7), Coord::new(0.0, -2.4)),
+            (Coord::new(-2.65, -2.7), Coord::new(0.0, 1.3)),
+        ] {
+            let subject = [start, end, Coord::new(2.0, 0.0)];
+            for clipped in [
+                clip_polygon(&subject, &window),
+                clip_polygon_rect(&subject, 0.0, -3.0, 3.0, 3.0),
+            ] {
+                let near_end: Vec<&Coord> = clipped
+                    .iter()
+                    .filter(|c| c.distance_to(&end) < 1e-9)
+                    .collect();
+                assert!(!near_end.is_empty(), "{clipped:?}");
+                assert!(near_end.iter().all(|c| **c == end), "{clipped:?}");
+            }
+        }
     }
 
     #[test]
