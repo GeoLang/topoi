@@ -32,6 +32,10 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-23: the wasm `SnapIndex` constructor takes the coordinates as a
+  `Float64Array` and a `Uint32Array` of feature index, `SnapPartKind` and
+  vertex count per part, in place of a GeoJSON string. An index of 100,000
+  vertices builds in 15 ms in place of 36 ms.
 - 2026-11-27: i_overlay 9.2.1. Overlay output takes each hole's shell from i_overlay again, since 9.2.1 fixes iOverlay#104, where OGC output attached a hole to an island inside a sibling hole. The buffer imports moved to `i_overlay::mesh::float`.
 - 2026-11-04: CI and the release workflow call the reusable workflows in
   `GeoLang/.github`. The `topoi-<target>.tar.gz` archives are unchanged.

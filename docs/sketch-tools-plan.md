@@ -276,24 +276,29 @@ pub fn wasm_extend_line(line_json: &str, end: &str, target_json: &str, touch_tol
 #[wasm_bindgen(js_name = "trimLine")]
 pub fn wasm_trim_line(line_json: &str, end: &str, target_json: &str, touch_tolerance: f64) -> Result<String, JsError>;
 
+#[wasm_bindgen]
+pub enum SnapPartKind { Points, Line, Ring }
 #[wasm_bindgen(js_name = "SnapIndex")]
 pub struct WasmSnapIndex(SnapIndex);
 #[wasm_bindgen(js_class = "SnapIndex")]
 impl WasmSnapIndex {
     #[wasm_bindgen(constructor)]
-    pub fn new(fc_json: &str, kinds_json: &str) -> Result<WasmSnapIndex, JsError>;
+    pub fn new(coordinates: &[f64], parts: &[u32], kinds_json: &str) -> Result<WasmSnapIndex, JsError>;
     pub fn snap(&self, x: f64, y: f64, tolerance: f64, extra_lines_json: &str) -> Result<Option<String>, JsError>;
 }
 ```
 
 `SnapIndex` is the first exported class in the crate. A free function
-would parse every candidate on each mouse move. `extra_lines_json` is a
+would read every candidate on each mouse move. `coordinates` is
+`x, y, x, y, ...` for all candidates, and `parts` is a feature index, a
+`SnapPartKind` and a vertex count for each line, ring or set of points, in
+the order of the coordinates. `extra_lines_json` is a
 JSON array of coordinate arrays, `[[[x, y], ...], ...]`, small enough to
 parse on each query. `snap` returns
 `{"x","y","kind","target","other_target"}` as a JSON string, with a target
 written as `{"feature": i}` or `{"extra_line": i}`, so the native tests can
-call it, as they call `wasm_fc_centroid`. Feature indexes count every
-feature in `fc_json`, including features without geometry.
+call it, as they call `wasm_fc_centroid`. The feature index in a target is
+the one given in `parts`.
 A replaced index must be released with `free()`, since the wasm memory of
 a wasm-bindgen class is released only then.
 

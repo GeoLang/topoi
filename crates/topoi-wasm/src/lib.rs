@@ -10,12 +10,12 @@ use topoi_core::geojson::{
 };
 use topoi_core::parcel::split_polygon;
 use topoi_core::{
-    BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineString, MultiPolygon,
-    OverlayKind, Polygon, Ring, SnapIndex, SnapKinds, boolean_op, buffer_polygon, contains,
-    convex_hull, delaunay, extend_line, fc_buffer, fc_centroid, fc_clip_rect, fc_convex_hull,
-    fc_dissolve, fc_grid, fc_make_valid, fc_overlay, fc_simplify, fc_spatial_join, fc_validate,
-    fc_voronoi, intersects, orthogonalize_line, orthogonalize_polygon, reshape_line,
-    reshape_polygon, simplify, trim_line,
+    BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineString, MultiPoint,
+    MultiPolygon, OverlayKind, Point, Polygon, Ring, SnapIndex, SnapKinds, boolean_op,
+    buffer_polygon, contains, convex_hull, delaunay, extend_line, fc_buffer, fc_centroid,
+    fc_clip_rect, fc_convex_hull, fc_dissolve, fc_grid, fc_make_valid, fc_overlay, fc_simplify,
+    fc_spatial_join, fc_validate, fc_voronoi, intersects, orthogonalize_line,
+    orthogonalize_polygon, reshape_line, reshape_polygon, simplify, trim_line,
 };
 use wasm_bindgen::prelude::*;
 
@@ -590,24 +590,75 @@ pub fn wasm_trim_line(
     ))
 }
 
+#[wasm_bindgen]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SnapPartKind {
+    Points,
+    Line,
+    Ring,
+}
+
+fn snap_part_kind(code: u32) -> Result<SnapPartKind, String> {
+    [SnapPartKind::Points, SnapPartKind::Line, SnapPartKind::Ring]
+        .into_iter()
+        .find(|kind| *kind as u32 == code)
+        .ok_or_else(|| format!("unknown snap part kind {code}"))
+}
+
+fn snap_geometries(coordinates: &[f64], parts: &[u32]) -> Result<Vec<FeatureGeometry>, String> {
+    if let Some(index) = coordinates.iter().position(|value| !value.is_finite()) {
+        return Err(format!("vertex {} is not finite", index / 2));
+    }
+    let (mut vertices, odd_coordinate) = coordinates.as_chunks::<2>();
+    let (parts, incomplete_part) = parts.as_chunks::<3>();
+    if !odd_coordinate.is_empty() || !incomplete_part.is_empty() {
+        return Err("expected x, y pairs and feature, kind, vertex count triples".into());
+    }
+
+    let mut members_by_feature: Vec<Vec<FeatureGeometry>> = Vec::new();
+    for &[feature, kind, vertex_count] in parts {
+        let (part_vertices, rest) = vertices
+            .split_at_checked(vertex_count as usize)
+            .ok_or("the parts have more vertices than the coordinates")?;
+        vertices = rest;
+        let coords = part_vertices.iter().map(|&[x, y]| Coord { x, y });
+        let member = match snap_part_kind(kind)? {
+            SnapPartKind::Points => {
+                FeatureGeometry::MultiPoint(MultiPoint::new(coords.map(Point).collect()))
+            }
+            SnapPartKind::Line => FeatureGeometry::LineString(LineString::new(coords.collect())),
+            SnapPartKind::Ring => {
+                FeatureGeometry::Polygon(Polygon::new(Ring::new(coords.collect()), vec![]))
+            }
+        };
+        let feature = feature as usize;
+        if members_by_feature.len() <= feature {
+            members_by_feature.resize_with(feature + 1, Vec::new);
+        }
+        members_by_feature[feature].push(member);
+    }
+    if !vertices.is_empty() {
+        return Err("the coordinates have more vertices than the parts".into());
+    }
+    Ok(members_by_feature
+        .into_iter()
+        .map(FeatureGeometry::GeometryCollection)
+        .collect())
+}
+
 #[wasm_bindgen(js_name = "SnapIndex")]
 pub struct WasmSnapIndex(SnapIndex);
 
 #[wasm_bindgen(js_class = "SnapIndex")]
 impl WasmSnapIndex {
     #[wasm_bindgen(constructor)]
-    pub fn new(fc_json: &str, kinds_json: &str) -> Result<WasmSnapIndex, JsError> {
+    pub fn new(
+        coordinates: &[f64],
+        parts: &[u32],
+        kinds_json: &str,
+    ) -> Result<WasmSnapIndex, JsError> {
         let kinds: SnapKinds = serde_json::from_str(kinds_json).map_err(js)?;
-        let geometries: Vec<FeatureGeometry> = read_geojson(fc_json)
-            .map_err(js)?
-            .features
-            .into_iter()
-            .map(|feature| {
-                feature
-                    .geometry
-                    .unwrap_or(FeatureGeometry::GeometryCollection(Vec::new()))
-            })
-            .collect();
+        let geometries = snap_geometries(coordinates, parts).map_err(js)?;
         Ok(WasmSnapIndex(SnapIndex::new(&geometries, kinds)))
     }
 
@@ -866,13 +917,19 @@ mod tests {
 
     #[test]
     fn snap_index_returns_the_hit_as_json() {
-        // the feature without geometry still counts in the feature indexes
-        let candidates = r#"{"type":"FeatureCollection","features":[
-            {"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[0,0],[10,0]]}},
-            {"type":"Feature","properties":{},"geometry":null},
-            {"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[5,-5],[5,5]]}}]}"#;
+        let line = SnapPartKind::Line as u32;
+        let ring = SnapPartKind::Ring as u32;
+        let points = SnapPartKind::Points as u32;
+        let coordinates = [
+            [0.0, 0.0, 10.0, 0.0].as_slice(),
+            &[5.0, -5.0, 5.0, 5.0],
+            &[20.0, 0.0, 24.0, 0.0, 24.0, 4.0, 20.0, 0.0],
+            &[40.0, 0.0],
+        ]
+        .concat();
+        let parts = [[0, line, 2], [2, line, 2], [3, ring, 4], [3, points, 1]].concat();
         let kinds = r#"{"endpoint":true,"vertex":true,"intersection":true,"edge":true}"#;
-        let index = WasmSnapIndex::new(candidates, kinds).unwrap();
+        let index = WasmSnapIndex::new(&coordinates, &parts, kinds).unwrap();
         let snap = |x: f64, y: f64, extra_lines: &str| {
             index
                 .snap(x, y, 1.0, extra_lines)
@@ -893,7 +950,28 @@ mod tests {
                 "target": {"extra_line": 0}, "other_target": null,
             }))
         );
+        for (x, y) in [(20.0, 0.0), (40.0, 0.0)] {
+            assert_eq!(
+                snap(x + 0.1, y, "[]"),
+                Some(serde_json::json!({
+                    "x": x, "y": y, "kind": "vertex",
+                    "target": {"feature": 3}, "other_target": null,
+                }))
+            );
+        }
         assert_eq!(snap(30.0, 30.0, "[]"), None);
+    }
+
+    #[test]
+    fn snap_geometries_rejects_parts_that_do_not_fit_the_coordinates() {
+        let line = SnapPartKind::Line as u32;
+        let error =
+            |coordinates: &[f64], parts: &[u32]| snap_geometries(coordinates, parts).unwrap_err();
+        assert!(error(&[0.0, 0.0], &[0, line, 2]).contains("parts have more"));
+        assert!(error(&[0.0, 0.0, 1.0, 1.0], &[0, line, 1]).contains("coordinates have more"));
+        assert!(error(&[0.0, 0.0, 1.0], &[0, line, 1]).contains("expected x, y pairs"));
+        assert!(error(&[0.0, 0.0], &[0, 9, 1]).contains("kind 9"));
+        assert!(error(&[0.0, 0.0, f64::NAN, 1.0], &[0, line, 2]).contains("vertex 1"));
     }
 
     #[test]
