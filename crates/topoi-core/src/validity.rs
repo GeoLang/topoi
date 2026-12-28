@@ -237,7 +237,7 @@ fn valid_polygons(polygons: &[Polygon]) -> Result<FeatureGeometry, Error> {
     }
 }
 
-fn dedup(coords: &[Coord]) -> Vec<Coord> {
+pub(crate) fn dedup(coords: &[Coord]) -> Vec<Coord> {
     let mut out: Vec<Coord> = Vec::with_capacity(coords.len());
     for c in coords {
         if out.last() != Some(c) {

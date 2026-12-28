@@ -10,7 +10,7 @@ use std::f64::consts::PI;
 
 /// Round joins take the maximum segment length over the arc radius, so this is
 /// about 32 segments for a full circle.
-const ROUND_JOIN_ANGLE: f64 = PI / 16.0;
+pub(crate) const ROUND_JOIN_ANGLE: f64 = PI / 16.0;
 
 /// Corners sharper than this get cut off instead of spiking far out.
 const MITER_LIMIT_ANGLE: f64 = PI / 3.0;

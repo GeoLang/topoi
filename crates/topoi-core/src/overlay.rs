@@ -150,6 +150,15 @@ where
     overlay(subject, clip, BooleanOp::Union, options)
 }
 
+pub(crate) fn areas_enclosed_by(rings: &[Vec<Coord>]) -> MultiPolygon {
+    let mut options = OverlayOptions::ogc();
+    options.preserve_input_collinear = true;
+    options.preserve_output_collinear = true;
+    let shapes = FloatOverlay::<Coord, i64>::from_subj_custom(rings, options, Solver::default())
+        .overlay(OverlayRule::Subject, FillRule::EvenOdd);
+    from_shapes(shapes)
+}
+
 /// Area covered by both operands.
 pub fn intersection<A, B>(subject: &A, clip: &B) -> MultiPolygon
 where

@@ -13,9 +13,11 @@ use topoi_core::{
     BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineString, MultiPoint,
     MultiPolygon, OverlayKind, Point, Polygon, Ring, SnapIndex, SnapKinds, boolean_op,
     buffer_polygon, contains, convex_hull, delaunay, extend_line, fc_buffer, fc_centroid,
-    fc_clip_rect, fc_convex_hull, fc_dissolve, fc_grid, fc_make_valid, fc_overlay, fc_simplify,
-    fc_spatial_join, fc_validate, fc_voronoi, intersects, orthogonalize_line,
-    orthogonalize_polygon, reshape_line, reshape_polygon, simplify, trim_line,
+    fc_clip_rect, fc_concave_hull, fc_convex_hull, fc_delaunay, fc_dissolve, fc_grid,
+    fc_lines_to_areas, fc_make_valid, fc_overlay, fc_simplify, fc_spatial_join, fc_validate,
+    fc_voronoi, intersects, orthogonalize_line, orthogonalize_polygon, parallel_feature,
+    points_along_feature, reshape_line, reshape_polygon, simplify, split_feature_by_length,
+    trim_line,
 };
 use wasm_bindgen::prelude::*;
 
@@ -316,8 +318,9 @@ fn overlay_kind(name: &str) -> Result<OverlayKind, String> {
         "intersection" => Ok(OverlayKind::Intersection),
         "difference" => Ok(OverlayKind::Difference),
         "clip" => Ok(OverlayKind::Clip),
+        "symmetric-difference" => Ok(OverlayKind::SymmetricDifference),
         other => Err(format!(
-            "unknown overlay op {other:?}, expected intersection, difference or clip"
+            "unknown overlay op {other:?}, expected intersection, difference, clip or symmetric-difference"
         )),
     }
 }
@@ -366,7 +369,8 @@ pub fn wasm_fc_dissolve(fc_json: &str, by: Option<String>) -> Result<String, JsE
     Ok(write_geojson(&dissolved))
 }
 
-/// Overlay two collections. `op` is "intersection", "difference" or "clip".
+/// Overlay two collections. `op` is "intersection", "difference", "clip" or
+/// "symmetric-difference".
 #[wasm_bindgen(js_name = "fcOverlay")]
 pub fn wasm_fc_overlay(a_json: &str, b_json: &str, op: &str) -> Result<String, JsError> {
     let a = read_geojson(a_json).map_err(js)?;
@@ -401,6 +405,26 @@ pub fn wasm_fc_spatial_join(
 pub fn wasm_fc_convex_hull(fc_json: &str) -> Result<String, JsError> {
     let fc = read_geojson(fc_json).map_err(js)?;
     Ok(write_geojson(&fc_convex_hull(&fc)))
+}
+
+#[wasm_bindgen(js_name = "fcConcaveHull")]
+pub fn wasm_fc_concave_hull(fc_json: &str, longest_edge: f64) -> Result<String, JsError> {
+    let fc = read_geojson(fc_json).map_err(js)?;
+    Ok(write_geojson(
+        &fc_concave_hull(&fc, longest_edge).map_err(js)?,
+    ))
+}
+
+#[wasm_bindgen(js_name = "fcDelaunay")]
+pub fn wasm_fc_delaunay(fc_json: &str) -> Result<String, JsError> {
+    let fc = read_geojson(fc_json).map_err(js)?;
+    Ok(write_geojson(&fc_delaunay(&fc).map_err(js)?))
+}
+
+#[wasm_bindgen(js_name = "fcLinesToAreas")]
+pub fn wasm_fc_lines_to_areas(fc_json: &str) -> Result<String, JsError> {
+    let fc = read_geojson(fc_json).map_err(js)?;
+    Ok(write_geojson(&fc_lines_to_areas(&fc).map_err(js)?))
 }
 
 /// Replace every geometry with its centroid.
@@ -544,6 +568,29 @@ pub fn wasm_orthogonalize_feature(
         _ => return Err(js("orthogonalize needs a LineString or a Polygon feature")),
     };
     Ok(write_with_geometry(feature, squared))
+}
+
+#[wasm_bindgen(js_name = "pointsAlongFeature")]
+pub fn wasm_points_along_feature(fc_json: &str, interval: f64) -> Result<String, JsError> {
+    let feature = single_feature(fc_json).map_err(js)?;
+    let features = points_along_feature(&feature, interval).map_err(js)?;
+    Ok(write_geojson(&FeatureCollection { features }))
+}
+
+#[wasm_bindgen(js_name = "splitFeatureByLength")]
+pub fn wasm_split_feature_by_length(fc_json: &str, length: f64) -> Result<String, JsError> {
+    let feature = single_feature(fc_json).map_err(js)?;
+    let features = split_feature_by_length(&feature, length).map_err(js)?;
+    Ok(write_geojson(&FeatureCollection { features }))
+}
+
+#[wasm_bindgen(js_name = "parallelFeature")]
+pub fn wasm_parallel_feature(fc_json: &str, offset: f64) -> Result<String, JsError> {
+    let feature = single_feature(fc_json).map_err(js)?;
+    let parallel = parallel_feature(&feature, offset).map_err(js)?;
+    Ok(write_geojson(&FeatureCollection {
+        features: parallel.into_iter().collect(),
+    }))
 }
 
 #[wasm_bindgen(js_name = "extendLine")]

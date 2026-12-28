@@ -13,6 +13,8 @@ use crate::algorithms::{convex_hull, simplify};
 use crate::buffer::buffer_geometry;
 use crate::centroid::centroid;
 use crate::clipping::{clip_linestring_rect, clip_to_boundary};
+use crate::concave_hull::concave_hull;
+use crate::delaunay::delaunay;
 use crate::envelope::Envelope;
 use crate::geojson::{Feature, FeatureCollection, FeatureGeometry};
 use crate::geometry::{
@@ -20,14 +22,16 @@ use crate::geometry::{
     closed_polygon,
 };
 use crate::grid::{hex_grid, square_grid};
-use crate::overlay::{difference, intersection, union};
+use crate::measured_line::MeasuredLine;
+use crate::overlay::{areas_enclosed_by, difference, intersection, union};
+use crate::parallel_line::parallel_line;
 use crate::predicates::{contains, open_coords, polygon_rings};
 use crate::rtree::RTree;
 use crate::validity::{ValidityIssue, make_valid, validate};
 use crate::voronoi::voronoi_polygons;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type Properties = HashMap<String, Value>;
 
@@ -93,6 +97,8 @@ pub enum OverlayKind {
     Difference,
     /// Each A feature cut down to the B polygons.
     Clip,
+    /// The parts of A outside B, and the parts of B outside A.
+    SymmetricDifference,
 }
 
 /// Overlay collection `a` with the polygons of collection `b`.
@@ -104,6 +110,9 @@ pub fn fc_overlay(
     b: &FeatureCollection,
     op: OverlayKind,
 ) -> Result<FeatureCollection, Error> {
+    if op == OverlayKind::SymmetricDifference {
+        return fc_symmetric_difference(a, b);
+    }
     let clips = clip_layer(b, "overlay")?;
 
     if op == OverlayKind::Clip {
@@ -159,8 +168,36 @@ pub fn fc_overlay(
                     features.push(with_geometry(f, geom));
                 }
             }
-            OverlayKind::Clip => unreachable!("handled above"),
+            OverlayKind::Clip | OverlayKind::SymmetricDifference => unreachable!("handled above"),
         }
+    }
+    Ok(FeatureCollection { features })
+}
+
+fn fc_symmetric_difference(
+    a: &FeatureCollection,
+    b: &FeatureCollection,
+) -> Result<FeatureCollection, Error> {
+    let a_keys: HashSet<&String> = a
+        .features
+        .iter()
+        .flat_map(|f| f.properties.keys())
+        .collect();
+    let mut features = fc_overlay(a, b, OverlayKind::Difference)?.features;
+    for f in fc_overlay(b, a, OverlayKind::Difference)?.features {
+        let Some(geometry) = f.geometry else { continue };
+        let properties = f
+            .properties
+            .into_iter()
+            .map(|(key, value)| {
+                if a_keys.contains(&key) {
+                    (format!("b_{key}"), value)
+                } else {
+                    (key, value)
+                }
+            })
+            .collect();
+        features.push(feature(geometry, properties));
     }
     Ok(FeatureCollection { features })
 }
@@ -342,6 +379,37 @@ pub fn fc_convex_hull(fc: &FeatureCollection) -> FeatureCollection {
     FeatureCollection { features }
 }
 
+pub fn fc_concave_hull(
+    fc: &FeatureCollection,
+    longest_edge: f64,
+) -> Result<FeatureCollection, Error> {
+    require_positive(longest_edge, "the longest edge")?;
+    let mut coords = Vec::new();
+    for geometry in fc.features.iter().filter_map(|f| f.geometry.as_ref()) {
+        collect_coords(geometry, &mut coords);
+    }
+    let hull =
+        concave_hull(&coords, longest_edge).ok_or_else(|| all_on_one_line("concave hull"))?;
+    Ok(FeatureCollection {
+        features: vec![feature(FeatureGeometry::Polygon(hull), Properties::new())],
+    })
+}
+
+fn all_on_one_line(op: &str) -> Error {
+    Error::InvalidGeometry(format!(
+        "{op} needs at least three points that are not on one line"
+    ))
+}
+
+fn require_positive(length: f64, name: &str) -> Result<(), Error> {
+    if length.is_finite() && length > 0.0 {
+        return Ok(());
+    }
+    Err(Error::InvalidGeometry(format!(
+        "{name} must be greater than zero, got {length}"
+    )))
+}
+
 /// Replace every geometry with its centroid, keeping properties.
 pub fn fc_centroid(fc: &FeatureCollection) -> FeatureCollection {
     let features = fc
@@ -504,24 +572,36 @@ fn lines(parts: Vec<Vec<Coord>>) -> Option<FeatureGeometry> {
     }
 }
 
+fn point_sites<'a>(
+    fc: &'a FeatureCollection,
+    op: &str,
+) -> Result<Vec<(Coord, &'a Properties)>, Error> {
+    let mut sites = Vec::new();
+    for (i, f) in fc.features.iter().enumerate() {
+        match &f.geometry {
+            None => {}
+            Some(FeatureGeometry::Point(p)) => sites.push((p.0, &f.properties)),
+            Some(FeatureGeometry::MultiPoint(mp)) => {
+                sites.extend(mp.points().iter().map(|p| (p.0, &f.properties)));
+            }
+            Some(other) => {
+                return Err(Error::InvalidGeometry(format!(
+                    "feature {i} is a {}, {op} needs points",
+                    kind_of(other)
+                )));
+            }
+        }
+    }
+    Ok(sites)
+}
+
 /// Voronoi cells over the point features, each cell carrying its point's
 /// properties. A multipoint feature contributes one cell per point.
 pub fn fc_voronoi(
     points_fc: &FeatureCollection,
     envelope: &Envelope,
 ) -> Result<FeatureCollection, Error> {
-    let mut sites: Vec<(Coord, &Properties)> = Vec::new();
-    for (i, f) in points_fc.features.iter().enumerate() {
-        let Some(g) = &f.geometry else { continue };
-        match g {
-            FeatureGeometry::Point(p) => sites.push((p.0, &f.properties)),
-            FeatureGeometry::MultiPoint(mp) => {
-                sites.extend(mp.points().iter().map(|p| (p.0, &f.properties)));
-            }
-            other => return Err(unsupported(i, other, "voronoi")),
-        }
-    }
-
+    let sites = point_sites(points_fc, "voronoi")?;
     let coords: Vec<Coord> = sites.iter().map(|(c, _)| *c).collect();
     let features = voronoi_polygons(&coords, envelope)
         .into_iter()
@@ -532,6 +612,144 @@ pub fn fc_voronoi(
         })
         .collect();
     Ok(FeatureCollection { features })
+}
+
+pub fn fc_delaunay(points_fc: &FeatureCollection) -> Result<FeatureCollection, Error> {
+    let coords: Vec<Coord> = point_sites(points_fc, "triangulation")?
+        .into_iter()
+        .map(|(coord, _)| coord)
+        .collect();
+    let triangulation = delaunay(&coords).ok_or_else(|| all_on_one_line("triangulation"))?;
+    let features = triangulation
+        .triangles
+        .iter()
+        .map(|t| {
+            let corners = [t.a, t.b, t.c].map(|i| coords[i]);
+            feature(
+                FeatureGeometry::Polygon(closed_polygon(corners.to_vec())),
+                Properties::new(),
+            )
+        })
+        .collect();
+    Ok(FeatureCollection { features })
+}
+
+pub fn fc_lines_to_areas(fc: &FeatureCollection) -> Result<FeatureCollection, Error> {
+    let mut features = Vec::new();
+    for (i, f) in fc.features.iter().enumerate() {
+        let Some(geometry) = &f.geometry else {
+            continue;
+        };
+        let lines = lines_of(geometry, "lines to areas").map_err(|e| at(i, e))?;
+        if lines.iter().any(|line| !is_closed(line)) {
+            continue;
+        }
+        let rings: Vec<Vec<Coord>> = lines
+            .iter()
+            .map(|line| line.coords()[1..].to_vec())
+            .collect();
+        if let Some(area) = shape(areas_enclosed_by(&rings)) {
+            features.push(with_geometry(f, area));
+        }
+    }
+    Ok(FeatureCollection { features })
+}
+
+fn is_closed(line: &LineString) -> bool {
+    line.coords().len() >= 4 && line.coords().first() == line.coords().last()
+}
+
+fn lines_of<'a>(geometry: &'a FeatureGeometry, op: &str) -> Result<&'a [LineString], Error> {
+    match geometry {
+        FeatureGeometry::LineString(line) => Ok(std::slice::from_ref(line)),
+        FeatureGeometry::MultiLineString(lines) => Ok(lines.linestrings()),
+        other => Err(Error::InvalidGeometry(format!(
+            "a {} is not a line, {op} needs lines",
+            kind_of(other)
+        ))),
+    }
+}
+
+pub fn points_along_feature(f: &Feature, interval: f64) -> Result<Vec<Feature>, Error> {
+    require_positive(interval, "the distance between points")?;
+    let mut points = Vec::new();
+    for part in measured_parts(f, "points along lines")? {
+        for distance in part.line.stations(interval) {
+            points.push(part.feature(
+                FeatureGeometry::Point(Point(part.line.coord_at(distance))),
+                &[("along_m", distance)],
+            ));
+        }
+    }
+    Ok(points)
+}
+
+pub fn split_feature_by_length(f: &Feature, length: f64) -> Result<Vec<Feature>, Error> {
+    require_positive(length, "the length of a piece")?;
+    let mut pieces = Vec::new();
+    for part in measured_parts(f, "split by length")? {
+        for [from, to] in part.line.pieces(length) {
+            pieces.push(part.feature(
+                FeatureGeometry::LineString(LineString::new(part.line.between(from, to))),
+                &[("from_m", from), ("to_m", to)],
+            ));
+        }
+    }
+    Ok(pieces)
+}
+
+struct MeasuredPart<'a> {
+    source: &'a Feature,
+    number: Option<usize>,
+    line: MeasuredLine,
+}
+
+impl MeasuredPart<'_> {
+    fn feature(&self, geometry: FeatureGeometry, positions: &[(&str, f64)]) -> Feature {
+        let mut added: Properties = positions
+            .iter()
+            .map(|&(name, distance)| (name.to_string(), Value::from(distance)))
+            .collect();
+        if let Some(number) = self.number {
+            added.insert("part".into(), Value::from(number));
+        }
+        let mut properties = self.source.properties.clone();
+        merge_properties(&mut properties, &self.source.properties, &added, "line_");
+        feature(geometry, properties)
+    }
+}
+
+fn measured_parts<'a>(f: &'a Feature, op: &str) -> Result<Vec<MeasuredPart<'a>>, Error> {
+    let Some(geometry) = &f.geometry else {
+        return Ok(Vec::new());
+    };
+    let lines = lines_of(geometry, op)?;
+    lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| {
+            Ok(MeasuredPart {
+                source: f,
+                number: (lines.len() > 1).then_some(index + 1),
+                line: MeasuredLine::new(line)?,
+            })
+        })
+        .collect()
+}
+
+pub fn parallel_feature(f: &Feature, offset: f64) -> Result<Option<Feature>, Error> {
+    let Some(geometry) = &f.geometry else {
+        return Ok(None);
+    };
+    let mut parts = Vec::new();
+    for line in lines_of(geometry, "parallel line")? {
+        parts.extend(parallel_line(line, offset)?);
+    }
+    let parts = parts
+        .into_iter()
+        .map(|line| line.coords().to_vec())
+        .collect();
+    Ok(lines(parts).map(|geometry| with_geometry(f, geometry)))
 }
 
 /// Which grid `fc_grid` builds.
