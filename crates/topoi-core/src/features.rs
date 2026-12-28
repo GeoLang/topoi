@@ -652,7 +652,7 @@ pub fn fc_lines_to_areas(fc: &FeatureCollection) -> Result<FeatureCollection, Er
             continue;
         };
         let lines = lines_of(geometry, "lines to areas").map_err(|e| at(i, e))?;
-        if lines.iter().any(|line| !is_closed(line)) {
+        if lines.iter().any(|line| !line.is_closed()) {
             continue;
         }
         let rings: Vec<Vec<Coord>> = lines
@@ -664,10 +664,6 @@ pub fn fc_lines_to_areas(fc: &FeatureCollection) -> Result<FeatureCollection, Er
         }
     }
     Ok(FeatureCollection { features })
-}
-
-fn is_closed(line: &LineString) -> bool {
-    line.coords().len() >= 4 && line.coords().first() == line.coords().last()
 }
 
 pub(crate) fn lines_of<'a>(

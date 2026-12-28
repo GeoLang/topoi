@@ -125,6 +125,23 @@ fn square_corners_add_whole_squares_to_a_buffer() {
 }
 
 #[test]
+fn a_square_buffer_of_a_closed_line_has_no_ends() {
+    let hexagon = json!([
+        [0.0, 0.0],
+        [10.0, 0.0],
+        [13.0, 4.0],
+        [10.0, 8.0],
+        [0.0, 8.0],
+        [-3.0, 4.0],
+        [0.0, 0.0]
+    ]);
+    let buffered = fc_buffer_with_square_corners(&collection(&[("LineString", hexagon)]), 1.0);
+    // 2 wide along a perimeter of 40
+    let area = plots_and_areas(&buffered)[0].1;
+    assert!((area - 80.0).abs() < 0.001, "{area}");
+}
+
+#[test]
 fn a_square_buffer_fills_the_inner_corners_of_an_l_without_a_notch() {
     let l_shape = json!([[
         [0.0, 0.0],

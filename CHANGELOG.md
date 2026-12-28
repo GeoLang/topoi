@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-28: `fc_cut_areas`, `buffer_geometry_with_square_corners`,
+  `fc_buffer_with_square_corners`, `straight_skeleton`, `skeleton_of_feature`
+  and `LineString::is_closed`, with the wasm bindings `fcCutAreas`,
+  `fcBufferWithSquareCorners` and `skeletonOfFeature`.
 - 2026-12-28: `fc_repair_lines` joins line ends, cuts crossings and removes
   duplicates and short loose ends. `fc_repair_areas` repairs outlines, joins the
   borders of neighbours, closes narrow gaps and fills holes up to an area. The
@@ -67,6 +71,7 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- 2026-12-28: miter joins keep corners that turn by under 5 degrees.
 - 2026-12-23: `clip_segment_rect` and `clip_linestring_rect` return an uncut endpoint
   unchanged, so a line crossing longitude 0 is no longer split. `clip_polygon` and
   `clip_polygon_rect` no longer add a second, slightly different copy of a vertex on the

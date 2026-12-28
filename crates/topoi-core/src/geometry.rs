@@ -107,6 +107,10 @@ impl LineString {
         Self { coords }
     }
 
+    pub fn is_closed(&self) -> bool {
+        self.coords.len() >= 4 && self.coords.first() == self.coords.last()
+    }
+
     pub fn coords(&self) -> &[Coord] {
         &self.coords
     }

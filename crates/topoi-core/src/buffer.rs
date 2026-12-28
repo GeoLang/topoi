@@ -243,7 +243,7 @@ fn square(center: Coord, half_side: f64) -> Option<MultiPolygon> {
 }
 
 fn widened_line(line: &LineString, radius: f64, corners: Corners) -> Option<MultiPolygon> {
-    let coords = line.coords();
+    let mut coords = line.coords();
     if radius <= 0.0 || coords.len() < 2 {
         return None;
     }
@@ -252,7 +252,11 @@ fn widened_line(line: &LineString, radius: f64, corners: Corners) -> Option<Mult
         .end_cap(corners.cap())
         .line_join(corners.join())
         .miter_min_turn(LEAST_MITER_TURN);
-    Some(from_shapes(coords.stroke(style, false)))
+    let is_closed = line.is_closed();
+    if is_closed {
+        coords = &coords[..coords.len() - 1];
+    }
+    Some(from_shapes(coords.stroke(style, is_closed)))
 }
 
 /// Arc resolution as i_overlay wants it: maximum segment length over the arc
