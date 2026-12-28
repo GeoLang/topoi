@@ -13,11 +13,12 @@ use topoi_core::{
     AreaRepair, BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineRepair,
     LineString, MultiPoint, MultiPolygon, OverlayKind, Point, Polygon, Ring, SnapIndex, SnapKinds,
     boolean_op, buffer_polygon, contains, convex_hull, delaunay, extend_line, fc_buffer,
-    fc_centroid, fc_clip_rect, fc_concave_hull, fc_convex_hull, fc_delaunay, fc_dissolve, fc_grid,
-    fc_lines_to_areas, fc_make_valid, fc_overlay, fc_repair_areas, fc_repair_lines, fc_simplify,
-    fc_spatial_join, fc_validate, fc_voronoi, intersects, orthogonalize_line,
-    orthogonalize_polygon, parallel_feature, points_along_feature, reshape_line, reshape_polygon,
-    simplify, split_feature_by_length, trim_line,
+    fc_buffer_with_square_corners, fc_centroid, fc_clip_rect, fc_concave_hull, fc_convex_hull,
+    fc_cut_areas, fc_delaunay, fc_dissolve, fc_grid, fc_lines_to_areas, fc_make_valid, fc_overlay,
+    fc_repair_areas, fc_repair_lines, fc_simplify, fc_spatial_join, fc_validate, fc_voronoi,
+    intersects, orthogonalize_line, orthogonalize_polygon, parallel_feature, points_along_feature,
+    reshape_line, reshape_polygon, simplify, skeleton_of_feature, split_feature_by_length,
+    trim_line,
 };
 use wasm_bindgen::prelude::*;
 
@@ -361,6 +362,19 @@ pub fn wasm_fc_buffer(fc_json: &str, distance: f64, segments: usize) -> Result<S
     Ok(write_geojson(&fc_buffer(&fc, distance, segments)))
 }
 
+#[wasm_bindgen(js_name = "fcBufferWithSquareCorners")]
+pub fn wasm_fc_buffer_with_square_corners(fc_json: &str, distance: f64) -> Result<String, JsError> {
+    let fc = read_geojson(fc_json).map_err(js)?;
+    Ok(write_geojson(&fc_buffer_with_square_corners(&fc, distance)))
+}
+
+#[wasm_bindgen(js_name = "fcCutAreas")]
+pub fn wasm_fc_cut_areas(areas_json: &str, lines_json: &str) -> Result<String, JsError> {
+    let areas = read_geojson(areas_json).map_err(js)?;
+    let lines = read_geojson(lines_json).map_err(js)?;
+    Ok(write_geojson(&fc_cut_areas(&areas, &lines).map_err(js)?))
+}
+
 /// Union the polygon features, grouped by the `by` property when given.
 #[wasm_bindgen(js_name = "fcDissolve")]
 pub fn wasm_fc_dissolve(fc_json: &str, by: Option<String>) -> Result<String, JsError> {
@@ -624,6 +638,13 @@ pub fn wasm_points_along_feature(fc_json: &str, interval: f64) -> Result<String,
 pub fn wasm_split_feature_by_length(fc_json: &str, length: f64) -> Result<String, JsError> {
     let feature = single_feature(fc_json).map_err(js)?;
     let features = split_feature_by_length(&feature, length).map_err(js)?;
+    Ok(write_geojson(&FeatureCollection { features }))
+}
+
+#[wasm_bindgen(js_name = "skeletonOfFeature")]
+pub fn wasm_skeleton_of_feature(fc_json: &str) -> Result<String, JsError> {
+    let area = single_feature(fc_json).map_err(js)?;
+    let features = skeleton_of_feature(&area).map_err(js)?;
     Ok(write_geojson(&FeatureCollection { features }))
 }
 

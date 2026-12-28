@@ -36,9 +36,16 @@ where
         return MultiPolygon::new(subject.as_polygons().to_vec());
     }
 
+    split_by_lines(subject, &vec![line.to_vec()])
+}
+
+pub(crate) fn split_by_lines<S>(subject: &S, lines: &Vec<Vec<Coord>>) -> MultiPolygon
+where
+    S: PolygonSet + ?Sized,
+{
     let shapes = to_shapes(subject.as_polygons());
-    // i_overlay snaps to an integer grid that spans the line too, and i32 makes it coarse enough to change areas
-    from_shapes(shapes.slice_by_as::<i64>(&line, FillRule::NonZero))
+    // i_overlay snaps to an integer grid that spans the lines too, and i32 makes it coarse enough to change areas
+    from_shapes(shapes.slice_by_as::<i64>(lines, FillRule::NonZero))
 }
 
 /// Merge two adjacent or overlapping polygons into one.

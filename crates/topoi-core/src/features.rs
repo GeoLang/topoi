@@ -10,7 +10,7 @@
 
 use crate::Error;
 use crate::algorithms::{convex_hull, simplify};
-use crate::buffer::buffer_geometry;
+use crate::buffer::{buffer_geometry, buffer_geometry_with_square_corners};
 use crate::centroid::centroid;
 use crate::clipping::{clip_linestring_rect, clip_to_boundary};
 use crate::concave_hull::concave_hull;
@@ -40,14 +40,25 @@ type Properties = HashMap<String, Value>;
 /// A negative distance shrinks polygons and empties points and lines, and a
 /// feature whose buffer comes out empty is dropped.
 pub fn fc_buffer(fc: &FeatureCollection, distance: f64, segments: usize) -> FeatureCollection {
+    each_buffered(fc, |geometry| buffer_geometry(geometry, distance, segments))
+}
+
+pub fn fc_buffer_with_square_corners(fc: &FeatureCollection, distance: f64) -> FeatureCollection {
+    each_buffered(fc, |geometry| {
+        buffer_geometry_with_square_corners(geometry, distance)
+    })
+}
+
+fn each_buffered(
+    fc: &FeatureCollection,
+    buffered: impl Fn(&FeatureGeometry) -> MultiPolygon,
+) -> FeatureCollection {
     let features = fc
         .features
         .iter()
         .filter_map(|f| match &f.geometry {
             None => Some(f.clone()),
-            Some(g) => {
-                shape(buffer_geometry(g, distance, segments)).map(|geom| with_geometry(f, geom))
-            }
+            Some(g) => shape(buffered(g)).map(|geom| with_geometry(f, geom)),
         })
         .collect();
     FeatureCollection { features }
@@ -716,10 +727,18 @@ impl MeasuredPart<'_> {
         if let Some(number) = self.number {
             added.insert("part".into(), Value::from(number));
         }
-        let mut properties = self.source.properties.clone();
-        merge_properties(&mut properties, &self.source.properties, &added, "line_");
-        feature(geometry, properties)
+        with_columns(self.source, geometry, &added)
     }
+}
+
+pub(crate) fn with_columns(
+    source: &Feature,
+    geometry: FeatureGeometry,
+    added: &Properties,
+) -> Feature {
+    let mut properties = source.properties.clone();
+    merge_properties(&mut properties, &source.properties, added, "line_");
+    feature(geometry, properties)
 }
 
 fn measured_parts<'a>(f: &'a Feature, op: &str) -> Result<Vec<MeasuredPart<'a>>, Error> {

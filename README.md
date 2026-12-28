@@ -12,7 +12,7 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Geometry types**: Point, LineString, Polygon, MultiPoint, MultiLineString, MultiPolygon, Ring, Envelope
 - **Spatial predicates**: point-in-polygon (ray casting), `contains` with holes excluded, `intersects` for two polygons by ring crossings and vertex containment, envelope intersection and containment
 - **Measurements**: area, signed area, length, distance, and `centroid` for any geometry. In a mixed collection the centroid comes from the polygons alone, or the lines when there are no polygons
-- **Buffering**: `buffer_geometry` for any geometry, points into discs and lines into round-capped capsules, and polygon offsetting with round, miter or bevel joins, positive or negative, on concave polygons and polygons with holes
+- **Buffering**: `buffer_geometry` for any geometry, points into discs and lines into round-capped capsules, and polygon offsetting with round, miter or bevel joins, positive or negative, on concave polygons. `buffer_geometry_with_square_corners` gives points squares and lines square ends, and cuts off corners sharper than 60 degrees and polygons with holes
 - **Convex hull**: monotone chain algorithm
 - **Delaunay triangulation**: a sweep with edge flips, exact on a grid of 2^30 steps over the extent, with the Voronoi vertices (triangle circumcenters)
 - **Voronoi cells**: `voronoi_polygons` builds cells clipped to an envelope by half-plane clipping, index-aligned with the input sites
@@ -33,7 +33,8 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **FeatureCollection operations**: `fc_buffer`, `fc_dissolve`, `fc_overlay` (intersection, difference, clip, symmetric difference), `fc_spatial_join` (intersects, within, nearest), `fc_convex_hull`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`, `fc_voronoi`, `fc_delaunay`, `fc_concave_hull`, `fc_lines_to_areas`, `fc_grid`, `fc_validate`, `fc_make_valid`, `fc_repair_lines` and `fc_repair_areas`, all keeping feature properties
 - **Line operations**: `points_along_feature` puts a point every given distance along a line, `split_feature_by_length` cuts it into pieces, `parallel_line` and `parallel_feature` draw it at an offset, positive to the left
 - **Concave hull**: `concave_hull` takes triangles off the convex hull while an outline edge is longer than a given length
-- **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons
+- **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons. `fc_cut_areas` cuts every area of a layer with all lines of another
+- **Straight skeleton**: `straight_skeleton` gives the ridges, hips and valleys of a polygon with holes, each with its distance to the edges. Up to 5,000 corners
 - **WebAssembly SDK**: `topoi-wasm` crate exposing convex hull, buffer, clip, split, Delaunay, simplify, point-in-polygon, polygon intersection test, boolean overlay, and bounding box to JavaScript via `wasm-bindgen`, plus a GeoJSON-string binding for every FeatureCollection op (`fcBuffer`, `fcDissolve`, `fcOverlay` and the rest), taking and returning whole collections as strings, `pointsAlongFeature`, `splitFeatureByLength` and `parallelFeature` for one line feature, and `reshapeFeature`, `orthogonalizeFeature`, `extendLine`, `trimLine` and a `SnapIndex` class for sketch tools
 
 ## Usage

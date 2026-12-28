@@ -1,7 +1,7 @@
 //! Buffering, backed by the i_overlay outline and stroke engines.
 
 use crate::geojson::FeatureGeometry;
-use crate::geometry::{Coord, LineString, MultiPolygon, Polygon, Ring};
+use crate::geometry::{Coord, LineString, MultiPolygon, Polygon, Ring, closed_polygon};
 use crate::overlay::{PolygonSet, from_shapes, to_shapes, union};
 use i_overlay::mesh::float::outline::offset::OutlineOffset;
 use i_overlay::mesh::float::stroke::offset::StrokeOffset;
@@ -98,8 +98,48 @@ where
 /// assert!(buffer_geometry(&line, -2.0, 64).polygons().is_empty());
 /// ```
 pub fn buffer_geometry(geometry: &FeatureGeometry, distance: f64, segments: usize) -> MultiPolygon {
+    buffer_with(geometry, distance, Corners::Round { segments })
+}
+
+pub fn buffer_geometry_with_square_corners(
+    geometry: &FeatureGeometry,
+    distance: f64,
+) -> MultiPolygon {
+    buffer_with(geometry, distance, Corners::Square)
+}
+
+#[derive(Clone, Copy)]
+enum Corners {
+    Round { segments: usize },
+    Square,
+}
+
+impl Corners {
+    fn join(self) -> LineJoin<f64> {
+        match self {
+            Corners::Round { segments } => LineJoin::Round(arc_angle(segments)),
+            Corners::Square => LineJoin::Miter(MITER_LIMIT_ANGLE),
+        }
+    }
+
+    fn cap(self) -> LineCap<Coord> {
+        match self {
+            Corners::Round { segments } => LineCap::Round(arc_angle(segments)),
+            Corners::Square => LineCap::Square,
+        }
+    }
+
+    fn around_point(self, center: Coord, distance: f64) -> Option<MultiPolygon> {
+        match self {
+            Corners::Round { segments } => disc(center, distance, segments),
+            Corners::Square => square(center, distance),
+        }
+    }
+}
+
+fn buffer_with(geometry: &FeatureGeometry, distance: f64, corners: Corners) -> MultiPolygon {
     let mut parts = Vec::new();
-    collect_buffer(geometry, distance, segments, &mut parts);
+    collect_buffer(geometry, distance, corners, &mut parts);
     if parts.len() == 1 {
         return parts.swap_remove(0);
     }
@@ -117,39 +157,37 @@ pub fn buffer_geometry(geometry: &FeatureGeometry, distance: f64, segments: usiz
 fn collect_buffer(
     geometry: &FeatureGeometry,
     distance: f64,
-    segments: usize,
+    corners: Corners,
     out: &mut Vec<MultiPolygon>,
 ) {
     match geometry {
-        FeatureGeometry::Point(p) => out.extend(disc(p.0, distance, segments)),
+        FeatureGeometry::Point(p) => out.extend(corners.around_point(p.0, distance)),
         FeatureGeometry::MultiPoint(mp) => {
             out.extend(
                 mp.points()
                     .iter()
-                    .filter_map(|p| disc(p.0, distance, segments)),
+                    .filter_map(|p| corners.around_point(p.0, distance)),
             );
         }
-        FeatureGeometry::LineString(ls) => out.extend(capsule(ls, distance, segments)),
+        FeatureGeometry::LineString(ls) => out.extend(widened_line(ls, distance, corners)),
         FeatureGeometry::MultiLineString(mls) => {
             out.extend(
                 mls.linestrings()
                     .iter()
-                    .filter_map(|ls| capsule(ls, distance, segments)),
+                    .filter_map(|ls| widened_line(ls, distance, corners)),
             );
         }
         FeatureGeometry::Polygon(poly) => out.push(buffer_polygons(
             poly.as_polygons(),
             distance,
-            LineJoin::Round(arc_angle(segments)),
+            corners.join(),
         )),
-        FeatureGeometry::MultiPolygon(mp) => out.push(buffer_polygons(
-            mp.polygons(),
-            distance,
-            LineJoin::Round(arc_angle(segments)),
-        )),
+        FeatureGeometry::MultiPolygon(mp) => {
+            out.push(buffer_polygons(mp.polygons(), distance, corners.join()))
+        }
         FeatureGeometry::GeometryCollection(members) => {
             for member in members {
-                collect_buffer(member, distance, segments, out);
+                collect_buffer(member, distance, corners, out);
             }
         }
     }
@@ -190,18 +228,24 @@ fn disc(center: Coord, radius: f64, segments: usize) -> Option<MultiPolygon> {
     )]))
 }
 
-/// The swept area of a line, with round joins at the bends and round caps at
-/// both ends.
-fn capsule(line: &LineString, radius: f64, segments: usize) -> Option<MultiPolygon> {
+fn square(center: Coord, half_side: f64) -> Option<MultiPolygon> {
+    if half_side <= 0.0 {
+        return None;
+    }
+    let corners = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
+        .map(|(x, y)| Coord::new(center.x + x * half_side, center.y + y * half_side));
+    Some(MultiPolygon::new(vec![closed_polygon(corners.to_vec())]))
+}
+
+fn widened_line(line: &LineString, radius: f64, corners: Corners) -> Option<MultiPolygon> {
     let coords = line.coords();
     if radius <= 0.0 || coords.len() < 2 {
         return None;
     }
-    let angle = arc_angle(segments);
     let style = StrokeStyle::new(2.0 * radius)
-        .start_cap(LineCap::Round(angle))
-        .end_cap(LineCap::Round(angle))
-        .line_join(LineJoin::Round(angle));
+        .start_cap(corners.cap())
+        .end_cap(corners.cap())
+        .line_join(corners.join());
     Some(from_shapes(coords.stroke(style, false)))
 }
 
