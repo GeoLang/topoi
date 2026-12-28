@@ -484,3 +484,40 @@ fn parts_and_holes_that_share_a_border_are_invalid_and_get_joined() {
         assert!((area_of(geometry) - area).abs() < 1e-9, "{coordinates}");
     }
 }
+
+#[test]
+fn a_gap_whose_corners_lie_on_the_sides_of_turned_neighbours_is_filled() {
+    let turned = |min_x: f64, min_y: f64, max_x: f64, max_y: f64| {
+        let corners = [
+            (min_x, min_y),
+            (max_x, min_y),
+            (max_x, max_y),
+            (min_x, max_y),
+            (min_x, min_y),
+        ];
+        let (sin, cos) = 0.3_f64.sin_cos();
+        json!([corners
+            .iter()
+            .map(|(x, y)| json!([x * cos - y * sin, x * sin + y * cos]))
+            .collect::<Vec<Value>>()])
+    };
+    // the gap is 1 by 10 at x = 9, and its corners are on the long sides above and below
+    let lots = [
+        turned(-3.0, -10.0, 21.0, 0.0),
+        turned(0.0, 0.0, 9.0, 10.0),
+        turned(10.0, 0.0, 20.0, 10.0),
+        turned(-1.0, 10.0, 23.0, 20.0),
+    ];
+    let (sizes, _, changes) = repair_areas(&lots, 0.0, 10.5);
+    assert!(
+        (sizes.iter().sum::<f64>() - 680.0).abs() < 1e-6,
+        "{sizes:?}"
+    );
+    assert_eq!(changes.holes_filled, 1);
+    let (sizes, _, changes) = repair_areas(&lots, 1.5, 0.0);
+    assert!(
+        (sizes.iter().sum::<f64>() - 680.0).abs() < 1e-6,
+        "{sizes:?}"
+    );
+    assert_eq!(changes.gaps_closed, 1);
+}
