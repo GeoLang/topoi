@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-28: `fc_repair_lines` joins line ends, cuts crossings and removes
+  duplicates and short loose ends. `fc_repair_areas` repairs outlines, joins the
+  borders of neighbours, closes narrow gaps and fills holes up to an area. The
+  wasm bindings are `fcRepairLines` and `fcRepairAreas`.
 - 2026-12-27: `points_along_feature`, `split_feature_by_length`,
   `parallel_line`, `parallel_feature`, `concave_hull`, `fc_concave_hull`,
   `fc_delaunay`, `fc_lines_to_areas` and `OverlayKind::SymmetricDifference`,
@@ -38,6 +42,8 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-28: `validate` reports `OverlappingRings` for parts or holes of one
+  geometry that overlap or share a border.
 - 2026-12-27: `delaunay` has every triangle of the convex hull, all
   counter-clockwise, uses a repeated point once and returns `None` for points on
   one line. `fc_voronoi` says that it needs points.
