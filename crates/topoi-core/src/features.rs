@@ -659,7 +659,10 @@ fn is_closed(line: &LineString) -> bool {
     line.coords().len() >= 4 && line.coords().first() == line.coords().last()
 }
 
-fn lines_of<'a>(geometry: &'a FeatureGeometry, op: &str) -> Result<&'a [LineString], Error> {
+pub(crate) fn lines_of<'a>(
+    geometry: &'a FeatureGeometry,
+    op: &str,
+) -> Result<&'a [LineString], Error> {
     match geometry {
         FeatureGeometry::LineString(line) => Ok(std::slice::from_ref(line)),
         FeatureGeometry::MultiLineString(lines) => Ok(lines.linestrings()),
@@ -852,7 +855,7 @@ fn clip_layer<'a>(fc: &'a FeatureCollection, op: &str) -> Result<Vec<ClipFeature
     Ok(layer)
 }
 
-fn with_geometry(source: &Feature, geometry: FeatureGeometry) -> Feature {
+pub(crate) fn with_geometry(source: &Feature, geometry: FeatureGeometry) -> Feature {
     Feature {
         id: source.id.clone(),
         geometry: Some(geometry),
@@ -886,7 +889,7 @@ fn merge_properties(
 }
 
 /// A multipolygon as a feature geometry, or `None` when it is empty.
-fn shape(mp: MultiPolygon) -> Option<FeatureGeometry> {
+pub(crate) fn shape(mp: MultiPolygon) -> Option<FeatureGeometry> {
     match mp.polygons() {
         [] => None,
         [single] => Some(FeatureGeometry::Polygon(single.clone())),
@@ -902,7 +905,7 @@ fn self_union(polygons: &[Polygon]) -> MultiPolygon {
     union(polygons, &Vec::<Polygon>::new())
 }
 
-fn polygons_of(geometry: &FeatureGeometry) -> Option<&[Polygon]> {
+pub(crate) fn polygons_of(geometry: &FeatureGeometry) -> Option<&[Polygon]> {
     match geometry {
         FeatureGeometry::Polygon(p) => Some(std::slice::from_ref(p)),
         FeatureGeometry::MultiPolygon(mp) => Some(mp.polygons()),
@@ -994,7 +997,7 @@ fn kind_of(geometry: &FeatureGeometry) -> &'static str {
     }
 }
 
-fn unsupported(index: usize, geometry: &FeatureGeometry, op: &str) -> Error {
+pub(crate) fn unsupported(index: usize, geometry: &FeatureGeometry, op: &str) -> Error {
     Error::InvalidGeometry(format!(
         "feature {index} is a {}, {op} needs polygons",
         kind_of(geometry)

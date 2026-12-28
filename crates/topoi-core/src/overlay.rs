@@ -144,18 +144,47 @@ where
     A: PolygonSet + ?Sized,
     B: PolygonSet + ?Sized,
 {
+    overlay(
+        subject,
+        clip,
+        BooleanOp::Union,
+        keeping_collinear_vertices(),
+    )
+}
+
+fn keeping_collinear_vertices() -> OverlayOptions<f64, i64> {
     let mut options = OverlayOptions::ogc();
     options.preserve_input_collinear = true;
     options.preserve_output_collinear = true;
-    overlay(subject, clip, BooleanOp::Union, options)
+    options
+}
+
+pub(crate) fn enclosed_empty_spaces(polygons: &[Polygon]) -> MultiPolygon {
+    let covered = union_keeping_collinear_vertices(polygons, &Vec::<Polygon>::new());
+    let filled: Vec<Polygon> = covered
+        .polygons()
+        .iter()
+        .flat_map(Polygon::interiors)
+        .map(|ring| Polygon::new(ring.clone(), vec![]))
+        .collect();
+    if filled.is_empty() {
+        return MultiPolygon::new(Vec::new());
+    }
+    overlay(
+        &filled,
+        &covered,
+        BooleanOp::Difference,
+        keeping_collinear_vertices(),
+    )
 }
 
 pub(crate) fn areas_enclosed_by(rings: &[Vec<Coord>]) -> MultiPolygon {
-    let mut options = OverlayOptions::ogc();
-    options.preserve_input_collinear = true;
-    options.preserve_output_collinear = true;
-    let shapes = FloatOverlay::<Coord, i64>::from_subj_custom(rings, options, Solver::default())
-        .overlay(OverlayRule::Subject, FillRule::EvenOdd);
+    let shapes = FloatOverlay::<Coord, i64>::from_subj_custom(
+        rings,
+        keeping_collinear_vertices(),
+        Solver::default(),
+    )
+    .overlay(OverlayRule::Subject, FillRule::EvenOdd);
     from_shapes(shapes)
 }
 

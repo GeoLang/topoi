@@ -30,7 +30,7 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **R-tree spatial index**: bulk-loaded, bounding-box queries, nearest-neighbor
 - **GeoJSON I/O**: read/write FeatureCollections over the full RFC 7946 geometry model, nested GeometryCollections included. A geometry that does not parse is an error with the feature index
 - **Binary geometry**: read and write WKB and GeoPackage geometry blobs in Rust
-- **FeatureCollection operations**: `fc_buffer`, `fc_dissolve`, `fc_overlay` (intersection, difference, clip, symmetric difference), `fc_spatial_join` (intersects, within, nearest), `fc_convex_hull`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`, `fc_voronoi`, `fc_delaunay`, `fc_concave_hull`, `fc_lines_to_areas`, `fc_grid`, `fc_validate` and `fc_make_valid`, all keeping feature properties
+- **FeatureCollection operations**: `fc_buffer`, `fc_dissolve`, `fc_overlay` (intersection, difference, clip, symmetric difference), `fc_spatial_join` (intersects, within, nearest), `fc_convex_hull`, `fc_centroid`, `fc_simplify`, `fc_clip_rect`, `fc_voronoi`, `fc_delaunay`, `fc_concave_hull`, `fc_lines_to_areas`, `fc_grid`, `fc_validate`, `fc_make_valid`, `fc_repair_lines` and `fc_repair_areas`, all keeping feature properties
 - **Line operations**: `points_along_feature` puts a point every given distance along a line, `split_feature_by_length` cuts it into pieces, `parallel_line` and `parallel_feature` draw it at an offset, positive to the left
 - **Concave hull**: `concave_hull` takes triangles off the convex hull while an outline edge is longer than a given length
 - **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons

@@ -10,14 +10,14 @@ use topoi_core::geojson::{
 };
 use topoi_core::parcel::split_polygon;
 use topoi_core::{
-    BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineString, MultiPoint,
-    MultiPolygon, OverlayKind, Point, Polygon, Ring, SnapIndex, SnapKinds, boolean_op,
-    buffer_polygon, contains, convex_hull, delaunay, extend_line, fc_buffer, fc_centroid,
-    fc_clip_rect, fc_concave_hull, fc_convex_hull, fc_delaunay, fc_dissolve, fc_grid,
-    fc_lines_to_areas, fc_make_valid, fc_overlay, fc_simplify, fc_spatial_join, fc_validate,
-    fc_voronoi, intersects, orthogonalize_line, orthogonalize_polygon, parallel_feature,
-    points_along_feature, reshape_line, reshape_polygon, simplify, split_feature_by_length,
-    trim_line,
+    AreaRepair, BooleanOp, Coord, Envelope, GridKind, JoinPredicate, LineEnd, LineRepair,
+    LineString, MultiPoint, MultiPolygon, OverlayKind, Point, Polygon, Ring, SnapIndex, SnapKinds,
+    boolean_op, buffer_polygon, contains, convex_hull, delaunay, extend_line, fc_buffer,
+    fc_centroid, fc_clip_rect, fc_concave_hull, fc_convex_hull, fc_delaunay, fc_dissolve, fc_grid,
+    fc_lines_to_areas, fc_make_valid, fc_overlay, fc_repair_areas, fc_repair_lines, fc_simplify,
+    fc_spatial_join, fc_validate, fc_voronoi, intersects, orthogonalize_line,
+    orthogonalize_polygon, parallel_feature, points_along_feature, reshape_line, reshape_polygon,
+    simplify, split_feature_by_length, trim_line,
 };
 use wasm_bindgen::prelude::*;
 
@@ -497,6 +497,49 @@ pub fn wasm_fc_validate(fc_json: &str) -> Result<String, JsError> {
 pub fn wasm_fc_make_valid(fc_json: &str) -> Result<String, JsError> {
     let fc = read_geojson(fc_json).map_err(js)?;
     Ok(write_geojson(&fc_make_valid(&fc).map_err(js)?))
+}
+
+fn repaired_json(
+    collection: &FeatureCollection,
+    changes: &impl serde::Serialize,
+) -> Result<String, JsError> {
+    let changes = serde_json::to_string(changes).map_err(js)?;
+    let collection = write_geojson(collection);
+    Ok(format!(
+        r#"{{"collection":{collection},"changes":{changes}}}"#
+    ))
+}
+
+#[wasm_bindgen(js_name = "fcRepairLines")]
+pub fn wasm_fc_repair_lines(
+    fc_json: &str,
+    snap_distance: f64,
+    cut_crossings: bool,
+    shortest_loose_end: f64,
+) -> Result<String, JsError> {
+    let fc = read_geojson(fc_json).map_err(js)?;
+    let settings = LineRepair {
+        snap_distance,
+        cut_crossings,
+        shortest_loose_end,
+    };
+    let repaired = fc_repair_lines(&fc, &settings).map_err(js)?;
+    repaired_json(&repaired.collection, &repaired.changes)
+}
+
+#[wasm_bindgen(js_name = "fcRepairAreas")]
+pub fn wasm_fc_repair_areas(
+    fc_json: &str,
+    snap_distance: f64,
+    largest_hole: f64,
+) -> Result<String, JsError> {
+    let fc = read_geojson(fc_json).map_err(js)?;
+    let settings = AreaRepair {
+        snap_distance,
+        largest_hole,
+    };
+    let repaired = fc_repair_areas(&fc, &settings).map_err(js)?;
+    repaired_json(&repaired.collection, &repaired.changes)
 }
 
 // --- sketch tools, one feature per collection ---

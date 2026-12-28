@@ -20,6 +20,8 @@ pub enum ValidityKind {
     SelfIntersection,
     /// A hole reaching outside the ring it belongs to.
     HoleOutsideShell,
+    /// Parts or holes that overlap or share more than single points.
+    OverlappingRings,
 }
 
 /// One validity problem, with a message meant to be shown to a user.
@@ -73,12 +75,8 @@ fn check(geometry: &FeatureGeometry, issues: &mut Vec<ValidityIssue>) {
                 check_line(line.coords(), issues);
             }
         }
-        FeatureGeometry::Polygon(p) => check_polygon(p, issues),
-        FeatureGeometry::MultiPolygon(mp) => {
-            for p in mp.polygons() {
-                check_polygon(p, issues);
-            }
-        }
+        FeatureGeometry::Polygon(p) => check_polygons(std::slice::from_ref(p), issues),
+        FeatureGeometry::MultiPolygon(mp) => check_polygons(mp.polygons(), issues),
         FeatureGeometry::GeometryCollection(members) => {
             for m in members {
                 check(m, issues);
@@ -104,6 +102,35 @@ fn check_line(coords: &[Coord], issues: &mut Vec<ValidityIssue>) {
             format!("linestring repeats the vertex at index {i}"),
         ));
     }
+}
+
+fn check_polygons(polygons: &[Polygon], issues: &mut Vec<ValidityIssue>) {
+    let mut found = Vec::new();
+    for polygon in polygons {
+        check_polygon(polygon, &mut found);
+    }
+    if found.is_empty() && union_changes(polygons) {
+        found.push(ValidityIssue::new(
+            ValidityKind::OverlappingRings,
+            "parts or holes overlap or share a border".into(),
+        ));
+    }
+    issues.extend(found);
+}
+
+fn union_changes(polygons: &[Polygon]) -> bool {
+    let ring_count =
+        |polygons: &[Polygon]| -> usize { polygons.iter().map(|p| 1 + p.interiors().len()).sum() };
+    let area = |polygons: &[Polygon]| -> f64 { polygons.iter().map(Polygon::area).sum() };
+    let rings = ring_count(polygons);
+    let own_area = area(polygons);
+    if rings <= 1 || own_area == 0.0 {
+        return false;
+    }
+    let united = union(polygons, &Vec::<Polygon>::new());
+    united.polygons().len() != polygons.len()
+        || ring_count(united.polygons()) != rings
+        || (area(united.polygons()) - own_area).abs() > 1e-9 * own_area.abs()
 }
 
 fn check_polygon(polygon: &Polygon, issues: &mut Vec<ValidityIssue>) {
