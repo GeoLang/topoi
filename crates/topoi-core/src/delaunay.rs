@@ -1,3 +1,4 @@
+use crate::envelope::Envelope;
 use crate::geometry::Coord;
 
 /// A triangle defined by three vertex indices.
@@ -25,117 +26,213 @@ impl Triangulation {
     }
 }
 
-/// Compute Delaunay triangulation using the Bowyer-Watson algorithm.
-///
-/// # Arguments
-/// * `points` — input point set (at least 3 non-collinear points)
-///
-/// # Returns
-/// A `Triangulation` containing the input points and triangle indices.
+/// Delaunay triangulation of a point set, or `None` when every point is on one
+/// line. Triangles are counter-clockwise.
 pub fn delaunay(points: &[Coord]) -> Option<Triangulation> {
-    if points.len() < 3 {
-        return None;
-    }
-
-    let n = points.len();
-
-    // Create super-triangle that encompasses all points
-    let (super_a, super_b, super_c) = super_triangle(points);
-    let st_a = n;
-    let st_b = n + 1;
-    let st_c = n + 2;
-
-    // Working point set: original points + super-triangle vertices
-    let mut all_points = points.to_vec();
-    all_points.push(super_a);
-    all_points.push(super_b);
-    all_points.push(super_c);
-
-    // Start with the super-triangle
-    let mut triangles: Vec<Triangle> = vec![Triangle {
-        a: st_a,
-        b: st_b,
-        c: st_c,
-    }];
-
-    // Insert points one by one
-    for i in 0..n {
-        let p = &all_points[i];
-
-        // Find all triangles whose circumcircle contains the point
-        let mut bad_triangles = Vec::new();
-        for (j, tri) in triangles.iter().enumerate() {
-            let a = &all_points[tri.a];
-            let b = &all_points[tri.b];
-            let c = &all_points[tri.c];
-            if in_circumcircle(p, a, b, c) {
-                bad_triangles.push(j);
-            }
-        }
-
-        // Find the boundary of the polygonal hole
-        let mut polygon = Vec::new();
-        for &j in &bad_triangles {
-            let tri = &triangles[j];
-            let edges = [(tri.a, tri.b), (tri.b, tri.c), (tri.c, tri.a)];
-
-            for &edge in &edges {
-                // Check if this edge is shared with another bad triangle
-                let shared = bad_triangles.iter().any(|&k| {
-                    k != j && {
-                        let other = &triangles[k];
-                        let other_edges =
-                            [(other.a, other.b), (other.b, other.c), (other.c, other.a)];
-                        other_edges
-                            .iter()
-                            .any(|oe| oe.0 == edge.1 && oe.1 == edge.0)
-                    }
-                });
-                if !shared {
-                    polygon.push(edge);
-                }
-            }
-        }
-
-        // Remove bad triangles (in reverse order to preserve indices)
-        bad_triangles.sort_unstable_by(|a, b| b.cmp(a));
-        for j in bad_triangles {
-            triangles.swap_remove(j);
-        }
-
-        // Create new triangles from the boundary polygon to the new point
-        for &(e0, e1) in &polygon {
-            triangles.push(Triangle { a: i, b: e0, c: e1 });
-        }
-    }
-
-    // Remove triangles that reference super-triangle vertices
-    triangles.retain(|t| t.a < n && t.b < n && t.c < n);
-
+    let mesh = triangulate(points)?;
     Some(Triangulation {
         points: points.to_vec(),
-        triangles,
+        triangles: mesh
+            .corners
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|&[a, b, c]| Triangle { a, b, c })
+            .collect(),
     })
 }
 
-/// Test if point p is inside the circumcircle of triangle (a, b, c).
-///
-/// Uses the determinant method — positive means inside (assuming CCW orientation).
-fn in_circumcircle(p: &Coord, a: &Coord, b: &Coord, c: &Coord) -> bool {
-    let ax = a.x - p.x;
-    let ay = a.y - p.y;
-    let bx = b.x - p.x;
-    let by = b.y - p.y;
-    let cx = c.x - p.x;
-    let cy = c.y - p.y;
+pub(crate) struct TriangleMesh {
+    pub(crate) corners: Vec<usize>,
+    pub(crate) twins: Vec<Option<usize>>,
+}
 
-    let det = ax * (by * (cx * cx + cy * cy) - cy * (bx * bx + by * by))
-        - ay * (bx * (cx * cx + cy * cy) - cx * (bx * bx + by * by))
-        + (ax * ax + ay * ay) * (bx * cy - by * cx);
+pub(crate) fn next_edge(edge: usize) -> usize {
+    if edge % 3 == 2 { edge - 2 } else { edge + 1 }
+}
 
-    // If triangle is CW, negate
-    let orient = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
-    if orient < 0.0 { det < 0.0 } else { det > 0.0 }
+pub(crate) fn previous_edge(edge: usize) -> usize {
+    if edge.is_multiple_of(3) {
+        edge + 2
+    } else {
+        edge - 1
+    }
+}
+
+pub(crate) fn triangulate(points: &[Coord]) -> Option<TriangleMesh> {
+    let grid = grid_points(points)?;
+    let mut order: Vec<usize> = (0..points.len()).collect();
+    order.sort_by_key(|&i| (grid[i].x, grid[i].y, i));
+    order.dedup_by_key(|&mut i| (grid[i].x, grid[i].y));
+
+    let first_off_line =
+        (2..order.len()).find(|&k| turn(grid[order[0]], grid[order[1]], grid[order[k]]) != 0)?;
+    let apex = order[first_off_line];
+    let mut base = order[..first_off_line].to_vec();
+    if turn(grid[base[0]], grid[base[1]], grid[apex]) < 0 {
+        base.reverse();
+    }
+
+    let mut sweep = Sweep::new(&grid, &base, apex);
+    let mut last = apex;
+    for &point in &order[first_off_line + 1..] {
+        sweep.insert(point, last);
+        last = point;
+    }
+    Some(sweep.mesh)
+}
+
+#[derive(Clone, Copy)]
+struct GridPoint {
+    x: i64,
+    y: i64,
+}
+
+// i128 has no overflow in the circumcircle determinant up to this many steps per axis
+const GRID_STEPS: f64 = (1u64 << 30) as f64;
+
+fn grid_points(points: &[Coord]) -> Option<Vec<GridPoint>> {
+    let envelope = Envelope::from_coords(points)?;
+    let extent = (envelope.max_x - envelope.min_x).max(envelope.max_y - envelope.min_y);
+    if extent == 0.0 {
+        return None;
+    }
+    let step = |offset: f64| (offset / extent * GRID_STEPS).round() as i64;
+    Some(
+        points
+            .iter()
+            .map(|p| GridPoint {
+                x: step(p.x - envelope.min_x),
+                y: step(p.y - envelope.min_y),
+            })
+            .collect(),
+    )
+}
+
+fn turn(a: GridPoint, b: GridPoint, c: GridPoint) -> i64 {
+    (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+fn is_in_circumcircle([a, b, c]: [GridPoint; 3], p: GridPoint) -> bool {
+    let [a, b, c] = [a, b, c].map(|corner| (corner.x - p.x, corner.y - p.y));
+    let squared = |(x, y): (i64, i64)| i128::from(x * x + y * y);
+    let cross = |(ax, ay): (i64, i64), (bx, by): (i64, i64)| i128::from(ax * by - ay * bx);
+    squared(a) * cross(b, c) + squared(b) * cross(c, a) + squared(c) * cross(a, b) > 0
+}
+
+struct Sweep<'a> {
+    grid: &'a [GridPoint],
+    mesh: TriangleMesh,
+    hull_next: Vec<usize>,
+    hull_previous: Vec<usize>,
+    hull_edge: Vec<usize>,
+}
+
+impl<'a> Sweep<'a> {
+    fn new(grid: &'a [GridPoint], base: &[usize], apex: usize) -> Self {
+        let mut sweep = Self {
+            grid,
+            mesh: TriangleMesh {
+                corners: Vec::new(),
+                twins: Vec::new(),
+            },
+            hull_next: vec![0; grid.len()],
+            hull_previous: vec![0; grid.len()],
+            hull_edge: vec![0; grid.len()],
+        };
+        for pair in base.windows(2) {
+            let edge = sweep.add_triangle([pair[0], pair[1], apex]);
+            sweep.set_twin(edge, None);
+            let to_previous_triangle = edge.checked_sub(2);
+            sweep.set_twin(edge + 2, to_previous_triangle);
+            sweep.join_hull(pair[0], pair[1]);
+        }
+        let last_edge = sweep.mesh.corners.len() - 2;
+        sweep.set_twin(last_edge, None);
+        sweep.join_hull(base[base.len() - 1], apex);
+        sweep.join_hull(apex, base[0]);
+        sweep
+    }
+
+    fn add_triangle(&mut self, corners: [usize; 3]) -> usize {
+        let first_edge = self.mesh.corners.len();
+        self.mesh.corners.extend(corners);
+        self.mesh.twins.extend([None; 3]);
+        first_edge
+    }
+
+    fn set_twin(&mut self, edge: usize, twin: Option<usize>) {
+        self.mesh.twins[edge] = twin;
+        match twin {
+            Some(twin) => self.mesh.twins[twin] = Some(edge),
+            None => self.hull_edge[self.mesh.corners[edge]] = edge,
+        }
+    }
+
+    fn join_hull(&mut self, from: usize, to: usize) {
+        self.hull_next[from] = to;
+        self.hull_previous[to] = from;
+    }
+
+    fn is_visible(&self, from: usize, to: usize, point: usize) -> bool {
+        turn(self.grid[from], self.grid[to], self.grid[point]) < 0
+    }
+
+    fn insert(&mut self, point: usize, last: usize) {
+        let mut start = last;
+        while self.is_visible(self.hull_previous[start], start, point) {
+            start = self.hull_previous[start];
+        }
+        let mut end = last;
+        while self.is_visible(end, self.hull_next[end], point) {
+            end = self.hull_next[end];
+        }
+
+        let mut covered_edges = Vec::new();
+        let mut from = start;
+        let mut edge_from_point = None;
+        while from != end {
+            let to = self.hull_next[from];
+            let edge = self.add_triangle([to, from, point]);
+            self.set_twin(edge, Some(self.hull_edge[from]));
+            self.set_twin(edge + 1, edge_from_point);
+            edge_from_point = Some(edge + 2);
+            covered_edges.push(edge);
+            from = to;
+        }
+        if let Some(edge) = edge_from_point {
+            self.set_twin(edge, None);
+        }
+        self.join_hull(start, point);
+        self.join_hull(point, end);
+        for edge in covered_edges {
+            self.flip_until_delaunay(edge);
+        }
+    }
+
+    fn flip_until_delaunay(&mut self, edge: usize) {
+        let mut pending = vec![edge];
+        while let Some(edge) = pending.pop() {
+            let Some(twin) = self.mesh.twins[edge] else {
+                continue;
+            };
+            let point = self.mesh.corners[previous_edge(edge)];
+            let opposite = self.mesh.corners[previous_edge(twin)];
+            let triangle = [self.mesh.corners[edge], self.mesh.corners[twin], point];
+            if !is_in_circumcircle(triangle.map(|i| self.grid[i]), self.grid[opposite]) {
+                continue;
+            }
+            let (after_edge, after_twin) = (next_edge(edge), next_edge(twin));
+            let outside_edge = self.mesh.twins[after_twin];
+            let outside_twin = self.mesh.twins[after_edge];
+            self.mesh.corners[after_edge] = opposite;
+            self.mesh.corners[after_twin] = point;
+            self.set_twin(edge, outside_edge);
+            self.set_twin(twin, outside_twin);
+            self.set_twin(after_edge, Some(after_twin));
+            pending.extend([edge, previous_edge(twin)]);
+        }
+    }
 }
 
 /// Compute circumcenter of a triangle.
@@ -162,34 +259,6 @@ fn circumcenter(a: &Coord, b: &Coord, c: &Coord) -> Option<Coord> {
         / d;
 
     Some(Coord::new(ux, uy))
-}
-
-/// Generate a super-triangle that bounds all input points.
-fn super_triangle(points: &[Coord]) -> (Coord, Coord, Coord) {
-    let mut min_x = f64::MAX;
-    let mut min_y = f64::MAX;
-    let mut max_x = f64::MIN;
-    let mut max_y = f64::MIN;
-
-    for p in points {
-        min_x = min_x.min(p.x);
-        min_y = min_y.min(p.y);
-        max_x = max_x.max(p.x);
-        max_y = max_y.max(p.y);
-    }
-
-    let dx = max_x - min_x;
-    let dy = max_y - min_y;
-    let d_max = dx.max(dy);
-    let mid_x = (min_x + max_x) / 2.0;
-    let mid_y = (min_y + max_y) / 2.0;
-
-    // Large triangle enclosing all points
-    let a = Coord::new(mid_x - 20.0 * d_max, mid_y - d_max);
-    let b = Coord::new(mid_x, mid_y + 20.0 * d_max);
-    let c = Coord::new(mid_x + 20.0 * d_max, mid_y - d_max);
-
-    (a, b, c)
 }
 
 #[cfg(test)]
@@ -263,8 +332,9 @@ mod tests {
                 if i == t.a || i == t.b || i == t.c {
                     continue;
                 }
+                let center = circumcenter(a, b, c).unwrap();
                 assert!(
-                    !in_circumcircle(p, a, b, c),
+                    p.distance_to(&center) > a.distance_to(&center) - 1e-9,
                     "Point {} is inside circumcircle of triangle ({},{},{})",
                     i,
                     t.a,
@@ -273,6 +343,48 @@ mod tests {
                 );
             }
         }
+    }
+
+    fn doubled_area(tri: &Triangulation, t: &Triangle) -> f64 {
+        let [a, b, c] = [t.a, t.b, t.c].map(|i| tri.points[i]);
+        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+    }
+
+    #[test]
+    fn a_point_close_to_a_hull_edge_still_has_a_triangle_on_that_edge() {
+        let points = [
+            Coord::new(0.0, 0.0),
+            Coord::new(1000.0, 0.0),
+            Coord::new(500.0, 1000.0),
+            Coord::new(500.0, 0.25),
+        ];
+        let tri = delaunay(&points).unwrap();
+        assert_eq!(tri.triangles.len(), 3);
+        let covered: f64 = tri.triangles.iter().map(|t| doubled_area(&tri, t)).sum();
+        assert_eq!(covered, 1_000_000.0);
+    }
+
+    #[test]
+    fn points_on_one_line_have_no_triangulation() {
+        let on_one_line: Vec<Coord> = (0..5).map(|i| Coord::new(i as f64, i as f64)).collect();
+        assert!(delaunay(&on_one_line).is_none());
+        assert!(delaunay(&[Coord::new(1.0, 1.0); 4]).is_none());
+        assert!(delaunay(&[]).is_none());
+    }
+
+    #[test]
+    fn repeated_points_are_used_once() {
+        let mut points = vec![
+            Coord::new(0.0, 0.0),
+            Coord::new(4.0, 0.0),
+            Coord::new(4.0, 3.0),
+            Coord::new(0.0, 3.0),
+        ];
+        points.extend(points.clone());
+        let tri = delaunay(&points).unwrap();
+        assert_eq!(tri.triangles.len(), 2);
+        assert!(tri.triangles.iter().all(|t| t.a.max(t.b).max(t.c) < 4));
+        assert!(tri.triangles.iter().all(|t| doubled_area(&tri, t) == 12.0));
     }
 
     #[test]
