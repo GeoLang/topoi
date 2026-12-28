@@ -15,6 +15,9 @@ pub(crate) const ROUND_JOIN_ANGLE: f64 = PI / 16.0;
 /// Corners sharper than this get cut off instead of spiking far out.
 const MITER_LIMIT_ANGLE: f64 = PI / 3.0;
 
+// i_overlay cuts off corners that turn by under 5 degrees by default, which loses 0.1 percent of the distance
+const LEAST_MITER_TURN: f64 = PI / 1800.0;
+
 /// How a buffer outline turns a corner.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JoinStyle {
@@ -201,7 +204,9 @@ fn buffer_polygons(polygons: &[Polygon], distance: f64, join: LineJoin<f64>) -> 
     // to_shapes normalizes exteriors to CCW and holes to CW, which the outline
     // engine needs: a reversed contour offsets the wrong way and vanishes.
     let shapes = to_shapes(polygons);
-    let style = OutlineStyle::new(distance).line_join(join);
+    let style = OutlineStyle::new(distance)
+        .line_join(join)
+        .miter_min_turn(LEAST_MITER_TURN);
 
     from_shapes(shapes.outline(&style))
 }
@@ -245,7 +250,8 @@ fn widened_line(line: &LineString, radius: f64, corners: Corners) -> Option<Mult
     let style = StrokeStyle::new(2.0 * radius)
         .start_cap(corners.cap())
         .end_cap(corners.cap())
-        .line_join(corners.join());
+        .line_join(corners.join())
+        .miter_min_turn(LEAST_MITER_TURN);
     Some(from_shapes(coords.stroke(style, false)))
 }
 

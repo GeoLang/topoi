@@ -7,11 +7,12 @@ use crate::validity::require_valid_polygon;
 use serde_json::Value;
 use std::collections::HashMap;
 
-const TOLERANCE_PER_EXTENT: f64 = 1e-8;
+const TOLERANCE_PER_EXTENT: f64 = 1e-7;
 const SAME_DIRECTION_RADIANS: f64 = 1e-8;
 // f64 rounds two events that are at the same time apart by less than this part of the tolerance
 const SAME_TIME_TOLERANCE: f64 = 1e-3;
 const MOST_CORNERS: usize = 5_000;
+const MOST_STEPS_AT_ONE_TIME: usize = 100;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SkeletonLine {
@@ -73,6 +74,17 @@ fn moved(point: Coord, direction: Coord, distance: f64) -> Coord {
     )
 }
 
+fn velocity_between(before: Coord, after: Coord) -> Coord {
+    let cosine = dot(before, after);
+    // f64 has no digits left in 1 + cosine for opposite edges, nor in the cross product for edges in a row
+    if cosine > 0.0 {
+        let scale = 1.0 / (1.0 + cosine);
+        return Coord::new((before.x + after.x) * scale, (before.y + after.y) * scale);
+    }
+    let sine = cross(before, after);
+    Coord::new((after.y - before.y) / sine, (before.x - after.x) / sine)
+}
+
 impl Side {
     fn between(start: Coord, end: Coord) -> Self {
         let along = minus(end, start);
@@ -119,6 +131,7 @@ fn corners_of(ring: &Ring, is_hole: bool, tolerance: f64) -> Vec<Coord> {
 struct Front {
     edges: Vec<FrontEdge>,
     vertices: Vec<FrontVertex>,
+    corner_count: usize,
     changed_edges: Vec<usize>,
     lines: Vec<SkeletonLine>,
     now: f64,
@@ -137,11 +150,7 @@ impl Front {
         let velocity = if is_between_opposite_edges {
             Coord::new(0.0, 0.0)
         } else {
-            let scale = 1.0 / (1.0 + dot(before.inward, after.inward));
-            Coord::new(
-                (before.inward.x + after.inward.x) * scale,
-                (before.inward.y + after.inward.y) * scale,
-            )
+            velocity_between(before.inward, after.inward)
         };
         let index = self.vertices.len();
         self.vertices.push(FrontVertex {
@@ -172,9 +181,19 @@ impl Front {
             return None;
         }
         let side = &target.side;
-        let gap = dot(side.inward, self.position(vertex, self.now)) - side.offset - self.now;
+        let place = self.position(vertex, self.now);
+        let gap = dot(side.inward, place) - side.offset - self.now;
         let closing_speed = 1.0 - dot(side.inward, velocity);
         if closing_speed <= f64::EPSILON || gap < -self.tolerance {
+            return None;
+        }
+        // vertices that left one meeting move apart, corners of two rings at one place have not met yet
+        let is_born_with = |end: usize| {
+            let is_after_a_meeting = end.min(vertex) >= self.corner_count;
+            let (end, vertex) = (&self.vertices[end], &self.vertices[vertex]);
+            is_after_a_meeting && end.born_at == vertex.born_at && end.birth == vertex.birth
+        };
+        if is_born_with(target.start) || is_born_with(target.end) {
             return None;
         }
         let time = self.now + gap.max(0.0) / closing_speed;
@@ -231,15 +250,16 @@ impl Front {
                     self.vertices[edge.start].velocity,
                     self.vertices[edge.end].velocity,
                 );
-                (growth < 0.0).then(|| (self.now + length.max(0.0) / -growth, edge.start))
+                (growth < 0.0)
+                    .then(|| (self.now + length.max(0.0) / -growth, [edge.start, edge.end]))
             });
         let hits = self
             .vertices
             .iter()
             .enumerate()
             .filter(|(_, vertex)| !vertex.is_gone)
-            .filter_map(|(index, vertex)| Some((vertex.next_hit?.time, index)));
-        let events: Vec<(f64, usize)> = collapses.chain(hits).collect();
+            .filter_map(|(index, vertex)| Some((vertex.next_hit?.time, [index, index])));
+        let events: Vec<(f64, [usize; 2])> = collapses.chain(hits).collect();
         let first = events
             .iter()
             .map(|(time, _)| *time)
@@ -247,13 +267,17 @@ impl Front {
         let places = events
             .iter()
             .filter(|(time, _)| *time <= first + self.tolerance * SAME_TIME_TOLERANCE)
-            .map(|(_, vertex)| self.position(*vertex, first))
+            .map(|(_, vertices)| {
+                let [start, end] = vertices.map(|vertex| self.position(vertex, first));
+                Coord::new((start.x + end.x) / 2.0, (start.y + end.y) / 2.0)
+            })
             .collect();
         Some((first, places))
     }
 
     fn is_at(&self, vertex: usize, place: Coord) -> bool {
-        self.position(vertex, self.now).distance_to(&place) <= self.tolerance
+        // both ends of a collapsed edge can be a tolerance away from it
+        self.position(vertex, self.now).distance_to(&place) <= 2.0 * self.tolerance
     }
 
     fn passes_through(&self, edge: &FrontEdge, place: Coord) -> bool {
@@ -360,15 +384,30 @@ impl Front {
     fn draw_ridges(&mut self) -> Result<(), Error> {
         for index in 0..self.vertices.len() {
             let vertex = &self.vertices[index];
-            if vertex.is_gone || !vertex.is_between_opposite_edges {
+            if vertex.is_gone {
                 continue;
             }
             let (arriving, leaving) = (vertex.arriving, vertex.leaving);
             let other = self.edges[arriving].start;
+            // a front of two edges has no area left
             if other != self.edges[leaving].end {
-                return Err(not_computed());
+                if vertex.is_between_opposite_edges {
+                    return Err(not_computed());
+                }
+                continue;
             }
-            self.draw(index, self.position(other, self.now));
+            let ends = [index, other].map(|vertex| self.position(vertex, self.now));
+            self.draw(index, ends[0]);
+            self.draw(other, ends[1]);
+            if ends[0].distance_to(&ends[1]) > self.tolerance {
+                self.lines.push(SkeletonLine {
+                    start: ends[0],
+                    end: ends[1],
+                    start_distance: self.now,
+                    end_distance: self.now,
+                    from_corner: false,
+                });
+            }
             for edge in [arriving, leaving] {
                 self.edges[edge].is_gone = true;
             }
@@ -425,6 +464,7 @@ pub fn straight_skeleton(polygon: &Polygon) -> Result<Vec<SkeletonLine>, Error> 
     let mut front = Front {
         edges: Vec::new(),
         vertices: Vec::new(),
+        corner_count: 0,
         changed_edges: Vec::new(),
         lines: Vec::new(),
         now: 0.0,
@@ -455,8 +495,9 @@ pub fn straight_skeleton(polygon: &Polygon) -> Result<Vec<SkeletonLine>, Error> 
             front.add_vertex(first + (corner + count - 1) % count, first + corner, place);
         }
     }
-    let most_steps = 10 * front.edges.len();
-    for _ in 0..most_steps {
+    front.corner_count = front.vertices.len();
+    let mut steps_without_time = 0;
+    while steps_without_time < MOST_STEPS_AT_ONE_TIME {
         if front.edges.iter().all(|edge| edge.is_gone) {
             for line in &mut front.lines {
                 line.start = moved(origin, line.start, 1.0);
@@ -464,7 +505,13 @@ pub fn straight_skeleton(polygon: &Polygon) -> Result<Vec<SkeletonLine>, Error> 
             }
             return Ok(front.lines);
         }
+        let before = front.now;
         front.advance()?;
+        steps_without_time = if front.now > before {
+            0
+        } else {
+            steps_without_time + 1
+        };
     }
     Err(not_computed())
 }

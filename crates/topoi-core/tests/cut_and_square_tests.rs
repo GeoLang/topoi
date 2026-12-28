@@ -139,3 +139,46 @@ fn a_square_buffer_fills_the_inner_corners_of_an_l_without_a_notch() {
     // 12 by 6 and, above it, 6 by 6
     assert_eq!(plots_and_areas(&buffered), [(0, 108.0)]);
 }
+
+#[test]
+fn a_square_buffer_is_nowhere_nearer_than_its_distance() {
+    // one corner of about 11 degrees, one that turns by 3 degrees, and a sharp corner that points inwards
+    let area = json!([[
+        [0.0, 0.0],
+        [50.0, 0.0],
+        [100.0, 2.6],
+        [50.0, 10.0],
+        [20.0, 1.0],
+        [15.0, 10.0],
+        [0.0, 10.0],
+        [0.0, 0.0]
+    ]]);
+    let area = collection(&[("Polygon", area)]);
+    let FeatureGeometry::Polygon(polygon) = area.features[0].geometry.clone().unwrap() else {
+        unreachable!()
+    };
+    for distance in [5.0, -1.0] {
+        let square = fc_buffer_with_square_corners(&area, distance);
+        let round = buffer_polygon(&polygon, distance).area();
+        let square = plots_and_areas(&square)[0].1;
+        let is_beyond_round = if distance > 0.0 {
+            square > round
+        } else {
+            square < round + 1e-6
+        };
+        assert!(is_beyond_round, "{distance}: {square} and {round}");
+    }
+    let grown = fc_buffer_with_square_corners(&area, 5.0);
+    let grown = match grown.features[0].geometry.clone().unwrap() {
+        FeatureGeometry::Polygon(polygon) => polygon,
+        other => panic!("{other:?}"),
+    };
+    // a point as sharp as the corner at 100 ends 50 away, and is cut off
+    let farthest = grown
+        .exterior()
+        .coords()
+        .iter()
+        .map(|corner| corner.x)
+        .fold(0.0, f64::max);
+    assert!((105.0..110.0).contains(&farthest), "{farthest}");
+}

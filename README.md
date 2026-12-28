@@ -12,7 +12,7 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Geometry types**: Point, LineString, Polygon, MultiPoint, MultiLineString, MultiPolygon, Ring, Envelope
 - **Spatial predicates**: point-in-polygon (ray casting), `contains` with holes excluded, `intersects` for two polygons by ring crossings and vertex containment, envelope intersection and containment
 - **Measurements**: area, signed area, length, distance, and `centroid` for any geometry. In a mixed collection the centroid comes from the polygons alone, or the lines when there are no polygons
-- **Buffering**: `buffer_geometry` for any geometry, points into discs and lines into round-capped capsules, and polygon offsetting with round, miter or bevel joins, positive or negative, on concave polygons. `buffer_geometry_with_square_corners` gives points squares and lines square ends, and cuts off corners sharper than 60 degrees and polygons with holes
+- **Buffering**: `buffer_geometry` for any geometry, points into discs and lines into round-capped capsules, and polygon offsetting with round, miter or bevel joins, positive or negative, on concave polygons. `buffer_geometry_with_square_corners` gives points squares and lines square ends, and cuts off corners sharper than 60 degrees at about twice the distance and polygons with holes
 - **Convex hull**: monotone chain algorithm
 - **Delaunay triangulation**: a sweep with edge flips, exact on a grid of 2^30 steps over the extent, with the Voronoi vertices (triangle circumcenters)
 - **Voronoi cells**: `voronoi_polygons` builds cells clipped to an envelope by half-plane clipping, index-aligned with the input sites

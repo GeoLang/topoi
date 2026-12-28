@@ -217,3 +217,66 @@ fn a_feature_gives_a_line_feature_for_each_part_and_keeps_its_columns() {
     let refusal = skeleton_of_feature(&bowtie).unwrap_err().to_string();
     assert!(refusal.contains("not valid"), "{refusal}");
 }
+
+fn star(corners: u32) -> Vec<(f64, f64)> {
+    (0..corners)
+        .map(|corner| {
+            let angle = std::f64::consts::TAU * f64::from(corner) / f64::from(corners);
+            let reach = if corner % 2 == 1 { 0.8 } else { 1.0 };
+            (758.0 * reach * angle.cos(), 1111.0 * reach * angle.sin())
+        })
+        .collect()
+}
+
+#[test]
+fn a_star_with_a_thousand_narrow_points_has_a_line_from_each() {
+    assert_eq!(from_corners(&skeleton(&[&star(1000)])), 1000);
+}
+
+#[test]
+fn the_skeleton_of_a_star_is_a_tree() {
+    let lines = skeleton(&[&star(200)]);
+    assert_eq!(from_corners(&lines), 200);
+    let (joined, places) = lines_and_places(&lines);
+    assert_eq!(joined + 1, places);
+}
+
+#[test]
+fn a_hole_that_touches_the_outline_has_a_closed_line_around_it() {
+    let lines = skeleton(&[
+        &[
+            (0.0, 0.0),
+            (5.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+        ],
+        &[(5.0, 0.0), (6.0, 3.0), (4.0, 3.0)],
+    ]);
+    let (joined, places) = lines_and_places(&lines);
+    assert_eq!(joined, places);
+    let inside = |place: Coord| (0.0..=10.0).contains(&place.x) && (0.0..=10.0).contains(&place.y);
+    assert!(
+        lines
+            .iter()
+            .all(|line| inside(line.start) && inside(line.end))
+    );
+}
+
+fn lines_and_places(lines: &[SkeletonLine]) -> (usize, usize) {
+    let mut places: Vec<Coord> = Vec::new();
+    let mut place_of = |place: Coord| {
+        let known = places
+            .iter()
+            .position(|known| known.distance_to(&place) < 1e-3);
+        known.unwrap_or_else(|| {
+            places.push(place);
+            places.len() - 1
+        })
+    };
+    let joined = lines
+        .iter()
+        .filter(|line| place_of(line.start) != place_of(line.end))
+        .count();
+    (joined, places.len())
+}
