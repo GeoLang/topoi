@@ -6,6 +6,12 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- 2026-12-27: `points_along_feature`, `split_feature_by_length`,
+  `parallel_line`, `parallel_feature`, `concave_hull`, `fc_concave_hull`,
+  `fc_delaunay`, `fc_lines_to_areas` and `OverlayKind::SymmetricDifference`,
+  with the wasm bindings `pointsAlongFeature`, `splitFeatureByLength`,
+  `parallelFeature`, `fcConcaveHull`, `fcDelaunay`, `fcLinesToAreas` and the
+  `fcOverlay` op `symmetric-difference`.
 - 2026-12-22: `reshape_line`, `reshape_polygon`, `orthogonalize_line`,
   `orthogonalize_polygon`, `extend_line`, `trim_line` and `SnapIndex`, with the
   wasm bindings `reshapeFeature`, `orthogonalizeFeature`, `extendLine`,
@@ -32,6 +38,9 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- 2026-12-27: `delaunay` has every triangle of the convex hull, all
+  counter-clockwise, uses a repeated point once and returns `None` for points on
+  one line. `fc_voronoi` says that it needs points.
 - 2026-12-23: the wasm `SnapIndex` constructor takes the coordinates as a
   `Float64Array` and a `Uint32Array` of feature index, `SnapPartKind` and
   vertex count per part, in place of a GeoJSON string. An index of 100,000
