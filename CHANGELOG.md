@@ -66,6 +66,9 @@ All notable changes to this project will be documented in this file.
 
 ### Removed
 
+- 2026-12-30: the wasm exports for single shapes: `polygonUnion`, `polygonIntersection`,
+  `polygonDifference`, `polygonXor`, `bufferPolygon`, `convexHull`, `delaunayTriangulation`,
+  `simplifyLine`, `clipToRect`, `polygonsIntersect` and `boundingBox`. Nothing called them.
 - 2026-12-17: `Polygon::centroid`, which ignored holes and gave NaN for a polygon with no
   area. `centroid(&FeatureGeometry::Polygon(polygon))` takes both into account.
 

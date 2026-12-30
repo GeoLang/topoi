@@ -35,7 +35,7 @@ Pure-Rust computational geometry engine for the GeoLang GIS stack.
 - **Concave hull**: `concave_hull` takes triangles off the convex hull while an outline edge is longer than a given length
 - **Parcel operations**: split a polygon set with a cutting polyline, merge adjacent or overlapping polygons. `fc_cut_areas` cuts every area of a layer with all lines of another
 - **Straight skeleton**: `straight_skeleton` gives the ridges, hips and valleys of a polygon with holes, each with its distance to the edges. Up to 5,000 corners
-- **WebAssembly SDK**: `topoi-wasm` crate exposing convex hull, buffer, clip, split, Delaunay, simplify, point-in-polygon, polygon intersection test, boolean overlay, and bounding box to JavaScript via `wasm-bindgen`, plus a GeoJSON-string binding for every FeatureCollection op (`fcBuffer`, `fcDissolve`, `fcOverlay` and the rest), taking and returning whole collections as strings, `pointsAlongFeature`, `splitFeatureByLength` and `parallelFeature` for one line feature, and `reshapeFeature`, `orthogonalizeFeature`, `extendLine`, `trimLine` and a `SnapIndex` class for sketch tools
+- **WebAssembly SDK**: `topoi-wasm` crate exposing polygon split and point-in-polygon to JavaScript via `wasm-bindgen`, plus a GeoJSON-string binding for every FeatureCollection op (`fcBuffer`, `fcDissolve`, `fcOverlay` and the rest), taking and returning whole collections as strings, `pointsAlongFeature`, `splitFeatureByLength` and `parallelFeature` for one line feature, and `reshapeFeature`, `orthogonalizeFeature`, `extendLine`, `trimLine` and a `SnapIndex` class for sketch tools
 
 ## Usage
 
